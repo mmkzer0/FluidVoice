@@ -81,11 +81,16 @@ enum LocalSpeechThemeAdapter {
         if isRunning {
             return StatusPresentation(label: "Listening", kind: .active, waveform: .listening)
         }
-        if isPreparingSwitch || isLoadingModel {
+        if isPreparingSwitch {
             return StatusPresentation(label: "Loading", kind: .pending, waveform: .finalizing)
         }
+        // ASRService keeps `isLoadingModel = true` until the first dictation warms up, even after
+        // `isAsrReady` becomes true; treat a ready model as Ready so the badge never stalls on Loading.
         if isAsrReady {
             return StatusPresentation(label: "Ready", kind: .ready, waveform: .idle)
+        }
+        if isLoadingModel {
+            return StatusPresentation(label: "Loading", kind: .pending, waveform: .finalizing)
         }
         return StatusPresentation(label: "Idle", kind: .idle, waveform: .idle)
     }

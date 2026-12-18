@@ -404,6 +404,15 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
             LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: false, isLoadingModel: false, isAsrReady: true),
             .init(label: "Ready", kind: .ready, waveform: .idle)
         )
+        // Upstream ASRService retains isLoadingModel=true until first dictation even once ready
+        XCTAssertEqual(
+            LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: false, isLoadingModel: true, isAsrReady: true),
+            .init(label: "Ready", kind: .ready, waveform: .idle)
+        )
+        XCTAssertEqual(
+            LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: false, isLoadingModel: true, isAsrReady: false),
+            .init(label: "Loading", kind: .pending, waveform: .finalizing)
+        )
         XCTAssertEqual(
             LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: false, isLoadingModel: false, isAsrReady: false),
             .init(label: "Idle", kind: .idle, waveform: .idle)
