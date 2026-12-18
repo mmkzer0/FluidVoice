@@ -6519,6 +6519,7 @@ private extension SettingsStore {
         static let selectedNemotronUnifiedLanguage = "SelectedNemotronUnifiedLanguage"
         static let localSpeechLayoutStyleID = "LocalSpeechLayoutStyleID"
         static let localSpeechThemeStyleID = "LocalSpeechThemeStyleID"
+        static let localSpeechMinimalMode = "LocalSpeechMinimalMode"
         static let selectedAppleSpeechLocaleIdentifier = "SelectedAppleSpeechLocaleIdentifier"
         static let externalCoreMLArtifactsDirectories = "ExternalCoreMLArtifactsDirectories"
 
@@ -7093,6 +7094,21 @@ extension SettingsStore {
         set {
             objectWillChange.send()
             self.defaults.set(newValue, forKey: Keys.localSpeechThemeStyleID)
+        }
+    }
+
+    /// Launches silently into the menu bar and uses the dedicated MiniTheme Local Speech UI
+    /// instead of revealing the upstream main window on launch (defaults to true).
+    var localSpeechMinimalMode: Bool {
+        get {
+            if self.defaults.object(forKey: Keys.localSpeechMinimalMode) == nil {
+                return true
+            }
+            return self.defaults.bool(forKey: Keys.localSpeechMinimalMode)
+        }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.localSpeechMinimalMode)
         }
     }
 

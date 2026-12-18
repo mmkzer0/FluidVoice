@@ -38,7 +38,11 @@ struct FluidApp: App {
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings...") {
-                    self.menuBarManager.openPreferencesFromUI()
+                    if SettingsStore.shared.localSpeechMinimalMode {
+                        self.menuBarManager.openLocalSpeechSettingsWindow()
+                    } else {
+                        self.menuBarManager.openPreferencesFromUI()
+                    }
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }

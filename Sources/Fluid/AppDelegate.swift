@@ -337,17 +337,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// LaunchServices reopen below, which restores the bundle default (.regular) even when the
     /// app is reopened without activation, so hide-from-dock is honored on login launches (#396).
     private func applyDockVisibilityPolicy() {
-        NSApp.setActivationPolicy(SettingsStore.shared.showInDock ? .regular : .accessory)
+        let showDock = !SettingsStore.shared.localSpeechMinimalMode && SettingsStore.shared.showInDock
+        NSApp.setActivationPolicy(showDock ? .regular : .accessory)
     }
 
     private func openMainWindowOnLaunch() {
         self.applyDockVisibilityPolicy()
 
-        // Users can opt out of showing the window for login-item launches (#369).
+        // Users can opt out of showing the window for login-item launches (#369),
+        // and localSpeechMinimalMode always keeps startup limited to the menu bar + Local Speech UI.
         // The window must still be CREATED either way - ContentView's appearance
         // bootstraps the menu bar and services - so the silent path realizes it
         // invisibly instead of skipping it.
-        let revealWindow = !self.wasLaunchedAsLoginItem || SettingsStore.shared.showMainWindowAtLoginLaunch
+        let revealWindow = !SettingsStore.shared.localSpeechMinimalMode
+            && (!self.wasLaunchedAsLoginItem || SettingsStore.shared.showMainWindowAtLoginLaunch)
 
         if !revealWindow {
             self.bootMainWindowHiddenWhenCreated()

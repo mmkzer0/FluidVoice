@@ -1,4 +1,6 @@
 import AppKit
+import ApplicationServices
+import AVFoundation
 import MiniTheme
 import SwiftUI
 
@@ -13,6 +15,8 @@ struct LocalSpeechSettingsView: View {
     @State private var installedProfiles: Set<LocalSpeechProfile>
     @State private var selectedTab: String = "profiles"
     @State private var isPreparingSwitch: Bool = false
+    @State private var hasMicPermission: Bool
+    @State private var hasAccessibilityPermission: Bool
 
     @MainActor
     init(
@@ -27,6 +31,8 @@ struct LocalSpeechSettingsView: View {
         self.onOpenShortcutSettings = onOpenShortcutSettings
         _runtimeStatus = StateObject(wrappedValue: LocalSpeechRuntimeStatusObserver(asrService: asrService))
         _installedProfiles = State(initialValue: LocalSpeechThemeAdapter.snapshotInstalledProfiles())
+        _hasMicPermission = State(initialValue: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
+        _hasAccessibilityPermission = State(initialValue: AXIsProcessTrusted())
     }
 
     private let tabs: [MiniNavTabItem] = [
@@ -76,6 +82,10 @@ struct LocalSpeechSettingsView: View {
         .preferredColorScheme(self.theme.style.preferredColorScheme)
         .onAppear {
             self.installedProfiles = LocalSpeechThemeAdapter.snapshotInstalledProfiles()
+            self.refreshPermissions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            self.refreshPermissions()
         }
         .onChange(of: self.runtimeStatus.diskRevision) { _, _ in
             self.installedProfiles = LocalSpeechThemeAdapter.snapshotInstalledProfiles()
@@ -347,7 +357,47 @@ struct LocalSpeechSettingsView: View {
                 MiniKeycap(self.settings.hotkeyShortcut.displayString, action: self.onOpenShortcutSettings)
                     .help("Configure dictation shortcut")
             }
+
+            MiniControlRow("Launch at Login") {
+                MiniTogglePill(
+                    label: self.settings.launchAtStartup ? "On" : "Off",
+                    isActive: self.settings.launchAtStartup
+                ) {
+                    self.settings.launchAtStartup.toggle()
+                }
+            }
+
+            if !self.hasMicPermission || !self.hasAccessibilityPermission {
+                MiniDivider()
+                if !self.hasMicPermission {
+                    MiniControlRow("Microphone Access") {
+                        MiniTogglePill(label: "Grant Mic", isActive: false) {
+                            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                                DispatchQueue.main.async {
+                                    self.hasMicPermission = granted
+                                }
+                            }
+                        }
+                    }
+                }
+                if !self.hasAccessibilityPermission {
+                    MiniControlRow("Device Control") {
+                        MiniTogglePill(label: "Open Privacy", isActive: false) {
+                            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                            _ = AXIsProcessTrustedWithOptions(options)
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func refreshPermissions() {
+        self.hasMicPermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        self.hasAccessibilityPermission = AXIsProcessTrusted()
     }
 
     // MARK: - Appearance Tab

@@ -1,4 +1,6 @@
 import AppKit
+import ApplicationServices
+import AVFoundation
 import Combine
 import SwiftUI
 
@@ -222,6 +224,19 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
             asrService?.initialMenuBarStateDeliveredForTests = true
         }
         #endif
+
+        // In Local Speech minimal mode, open our MiniTheme settings window automatically
+        // if Microphone or Device Control / Accessibility permission is still needed.
+        if SettingsStore.shared.localSpeechMinimalMode,
+           ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        {
+            let needsPermissions = AVCaptureDevice.authorizationStatus(for: .audio) != .authorized || !AXIsProcessTrusted()
+            if needsPermissions {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    self?.openLocalSpeechSettingsWindow()
+                }
+            }
+        }
     }
 
     func configure(meetingCoordinator: MeetingSessionCoordinator) {
