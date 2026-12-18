@@ -333,7 +333,7 @@ final class GlobalHotkeyManager: NSObject, ObservableObject {
     }
 
     private var pendingRecordingActions: [HotkeyHoldModeType: Task<Void, Never>] = [:]
-    private var primaryShortcuts: [HotkeyShortcut]
+    private(set) var primaryShortcuts: [HotkeyShortcut]
     private var promptModeShortcut: HotkeyShortcut
     private var commandModeShortcut: HotkeyShortcut?
     private var rewriteModeShortcut: HotkeyShortcut
@@ -627,6 +627,12 @@ final class GlobalHotkeyManager: NSObject, ObservableObject {
             name: .init("HoldSpaceToMuteChanged"),
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(self.applicationDidBecomeActive),
+            name: NSApplication.didBecomeActiveNotification,
+            object: nil
+        )
 
         self.initializeWithDelay()
     }
@@ -651,6 +657,7 @@ final class GlobalHotkeyManager: NSObject, ObservableObject {
         DebugLogger.shared.info("Updated transcription hotkeys", source: "GlobalHotkeyManager")
         self.refreshMouseShortcutTapIfNeeded()
         self.scheduleActiveShortcutLog(reason: "shortcuts updated")
+        self.ensureEventTapActive()
     }
 
     func refreshMouseShortcutTapIfNeeded() {
@@ -2474,6 +2481,29 @@ final class GlobalHotkeyManager: NSObject, ObservableObject {
 
     func validateEventTapHealth() -> Bool {
         self.isEventTapEnabled()
+    }
+
+    /// Retries event-tap creation after a late Accessibility grant, app activation, or shortcut
+    /// update. Idempotent: no-ops while the tap is healthy or an initialization attempt is running.
+    func ensureEventTapActive() {
+        guard Self.shouldAttemptEventTapRecovery(
+            isTrusted: AXIsProcessTrusted(),
+            isTapEnabled: self.isEventTapEnabled(),
+            isInitializing: self.initializationTask != nil
+        ) else { return }
+        self.reinitialize()
+    }
+
+    nonisolated static func shouldAttemptEventTapRecovery(
+        isTrusted: Bool,
+        isTapEnabled: Bool,
+        isInitializing: Bool
+    ) -> Bool {
+        isTrusted && !isTapEnabled && !isInitializing
+    }
+
+    @objc private func applicationDidBecomeActive() {
+        self.ensureEventTapActive()
     }
 
     func reinitialize() {

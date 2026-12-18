@@ -498,4 +498,103 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
             }
         }
     }
+
+    @MainActor
+    func testLocalSpeechShortcutRecorderEncodingMatchesHotkeyManager() {
+        let settings = SettingsStore.shared
+        let previousShortcuts = settings.primaryDictationShortcuts
+        defer {
+            settings.primaryDictationShortcuts = previousShortcuts
+            AppServices.shared.hotkeyManager.updatePrimaryShortcuts(settings.primaryDictationShortcuts)
+        }
+
+        // Default push-to-talk is the Right Option modifier-only tap
+        let defaultShortcut = LocalSpeechShortcutRecorder.defaultShortcut
+        XCTAssertEqual(defaultShortcut, HotkeyShortcut(keyCode: 61, modifierFlags: []))
+        XCTAssertTrue(defaultShortcut.isModifierOnlyShortcut)
+        XCTAssertEqual(defaultShortcut.normalizedModifierKeyCodes, [61])
+        XCTAssertEqual(defaultShortcut.expectedModifierFlags ?? [], [.option])
+
+        // Modifier-only capture normalizes chord order like upstream and drives the manager state machine
+        let chord = LocalSpeechShortcutRecorder.modifierOnlyShortcut(keyCodes: [56, 61])
+        XCTAssertEqual(chord.normalizedModifierKeyCodes, [61, 56])
+        XCTAssertEqual(chord.expectedModifierFlags ?? [], [.option, .shift])
+        let started = ModifierOnlyShortcutFlagsDecision.evaluate(
+            shortcut: chord,
+            holdModeType: .transcription,
+            isEnabled: true,
+            keyCode: 61,
+            modifiers: [.option, .shift],
+            state: ModifierOnlyShortcutTrackingState(
+                pressedModifierKeyCodes: [61, 56],
+                activeModifierOnlyType: nil,
+                activeModifierOnlyShortcut: nil,
+                otherKeyPressedDuringModifier: false,
+                isModeKeyPressed: false
+            )
+        )
+        XCTAssertEqual(started.outcome, .start)
+        XCTAssertEqual(started.activeModifierOnlyType, .transcription)
+        XCTAssertEqual(started.activeModifierOnlyShortcut, chord)
+
+        let finished = ModifierOnlyShortcutFlagsDecision.evaluate(
+            shortcut: chord,
+            holdModeType: .transcription,
+            isEnabled: true,
+            keyCode: 61,
+            modifiers: [.shift],
+            state: ModifierOnlyShortcutTrackingState(
+                pressedModifierKeyCodes: [56],
+                activeModifierOnlyType: .transcription,
+                activeModifierOnlyShortcut: chord,
+                otherKeyPressedDuringModifier: false,
+                isModeKeyPressed: false
+            )
+        )
+        XCTAssertEqual(finished.outcome, .finish(wasCleanPress: true))
+
+        // Combo capture round-trips through settings and the live shared manager
+        let combo = LocalSpeechShortcutRecorder.keyShortcut(keyCode: 15, modifierFlags: [.option])
+        XCTAssertFalse(combo.requiresModifierForRecording)
+        XCTAssertTrue(combo.matches(keyCode: 15, modifiers: [.option]))
+        XCTAssertFalse(combo.matches(keyCode: 15, modifiers: [.option, .shift]))
+        LocalSpeechShortcutRecorder.applyShortcut(combo, to: settings)
+        XCTAssertEqual(settings.primaryDictationShortcuts, [combo])
+        XCTAssertEqual(AppServices.shared.hotkeyManager.primaryShortcuts, [combo])
+
+        // Bare letter keys are rejected by the recorder instead of being silently dropped by settings
+        XCTAssertTrue(LocalSpeechShortcutRecorder.keyShortcut(keyCode: 15, modifierFlags: []).requiresModifierForRecording)
+    }
+
+    @MainActor
+    func testGlobalHotkeyRecoveryHooksAndWindowlessMinimalBootstrap() {
+        // Recovery matrix: retry only when trusted, disabled, and no attempt is already running
+        XCTAssertFalse(GlobalHotkeyManager.shouldAttemptEventTapRecovery(isTrusted: false, isTapEnabled: false, isInitializing: false))
+        XCTAssertFalse(GlobalHotkeyManager.shouldAttemptEventTapRecovery(isTrusted: true, isTapEnabled: true, isInitializing: false))
+        XCTAssertFalse(GlobalHotkeyManager.shouldAttemptEventTapRecovery(isTrusted: true, isTapEnabled: false, isInitializing: true))
+        XCTAssertTrue(GlobalHotkeyManager.shouldAttemptEventTapRecovery(isTrusted: true, isTapEnabled: false, isInitializing: false))
+
+        // Minimal-mode callback binding installs immediately without any main window being revealed
+        let asr = ASRService()
+        let manager = GlobalHotkeyManager(
+            asrService: asr,
+            primaryShortcuts: [LocalSpeechShortcutRecorder.defaultShortcut],
+            promptModeShortcut: SettingsStore.shared.promptModeHotkeyShortcut,
+            commandModeShortcut: nil,
+            rewriteModeShortcut: SettingsStore.shared.rewriteModeHotkeyShortcut,
+            promptModeShortcutEnabled: false,
+            commandModeShortcutEnabled: false,
+            rewriteModeShortcutEnabled: false
+        )
+        var installed = false
+        let windowID = UUID()
+        manager.preferWindowActions(for: windowID) { installed = true }
+        XCTAssertTrue(installed)
+        XCTAssertEqual(manager.windowOwner, windowID)
+
+        // Shortcut updates before the tap exists keep manager state consistent and request recovery
+        let combo = LocalSpeechShortcutRecorder.keyShortcut(keyCode: 15, modifierFlags: [.option])
+        manager.updatePrimaryShortcuts([combo])
+        XCTAssertEqual(manager.primaryShortcuts, [combo])
+    }
 }

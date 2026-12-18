@@ -956,9 +956,16 @@ struct LocalSpeechSettingsView: View {
 
     private func refreshPermissions() {
         let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        let trusted = AXIsProcessTrusted()
         self.micAuthStatus = micStatus
         self.hasMicPermission = micStatus == .authorized
-        self.hasAccessibilityPermission = AXIsProcessTrusted()
+        self.hasAccessibilityPermission = trusted
+        // A grant made while the app is already running must revive the global event tap
+        // without requiring a relaunch or a visible main window.
+        guard trusted,
+              ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        else { return }
+        AppServices.shared.hotkeyManager.ensureEventTapActive()
     }
 
     private func requestOrOpenMicPermission() {

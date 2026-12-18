@@ -615,11 +615,23 @@ struct ContentView: View {
             .onChange(of: self.accessibilityEnabled) { _, enabled in
                 if enabled {
                     self.finishAccessibilityPermissionFlow()
+                    let manager: GlobalHotkeyManager
+                    if let existing = self.hotkeyManager {
+                        manager = existing
+                    } else {
+                        manager = self.appServices.hotkeyManager
+                        self.hotkeyManager = manager
+                    }
+                    if manager.validateEventTapHealth() == false {
+                        DebugLogger.shared.debug("Accessibility enabled, reinitializing hotkey manager", source: "ContentView")
+                        manager.ensureEventTapActive()
+                    }
                 }
-
-                if enabled, self.hotkeyManager?.validateEventTapHealth() == false {
-                    DebugLogger.shared.debug("Accessibility enabled, reinitializing hotkey manager", source: "ContentView")
-                    self.hotkeyManager?.reinitialize()
+            }
+            .onChange(of: self.settings.hotkeyShortcut) { _, _ in
+                let stored = SettingsStore.shared.primaryDictationShortcuts
+                if self.primaryDictationShortcuts != stored {
+                    self.primaryDictationShortcuts = stored
                 }
             }
             .onChange(of: self.selectedModel) { _, newValue in

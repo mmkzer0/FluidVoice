@@ -20,6 +20,24 @@ final class LocalSpeechShortcutRecorder: ObservableObject {
 
     nonisolated deinit {}
 
+    /// Encodes a key-combo capture exactly like upstream ContentView's shortcut recorder.
+    static func keyShortcut(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags) -> HotkeyShortcut {
+        HotkeyShortcut(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags.intersection(HotkeyShortcut.shortcutModifierMask)
+        )
+    }
+
+    /// Encodes held modifier taps into the same normalized modifier-only form used upstream.
+    static func modifierOnlyShortcut(keyCodes: [UInt16]) -> HotkeyShortcut {
+        let normalized = HotkeyShortcut.normalizedModifierKeyCodes(from: keyCodes)
+        return HotkeyShortcut(
+            keyCode: normalized.first ?? keyCodes.first ?? 0,
+            modifierFlags: [],
+            modifierKeyCodes: normalized
+        )
+    }
+
     func start(onCaptured: @escaping (HotkeyShortcut) -> Void) {
         self.stop()
         self.onCaptured = onCaptured
@@ -79,8 +97,11 @@ final class LocalSpeechShortcutRecorder: ObservableObject {
                 return nil
             }
 
-            let capturedFlags = event.modifierFlags.intersection(HotkeyShortcut.shortcutModifierMask)
-            let shortcut = HotkeyShortcut(keyCode: event.keyCode, modifierFlags: capturedFlags)
+            let shortcut = Self.keyShortcut(keyCode: event.keyCode, modifierFlags: event.modifierFlags)
+            if shortcut.requiresModifierForRecording {
+                self.liveHint = "\(shortcut.displayString) needs a modifier key"
+                return nil
+            }
             self.didCaptureKeyDown = true
             let callback = self.onCaptured
             self.stop()
@@ -100,11 +121,7 @@ final class LocalSpeechShortcutRecorder: ObservableObject {
                 if normalized.count >= self.peakModifierKeyCodes.count {
                     self.peakModifierKeyCodes = normalized
                 }
-                let preview = HotkeyShortcut(
-                    keyCode: normalized.first ?? keyCode,
-                    modifierFlags: [],
-                    modifierKeyCodes: normalized
-                ).displayString
+                let preview = Self.modifierOnlyShortcut(keyCodes: normalized).displayString
                 self.liveHint = "Release to bind \(preview), or press a key..."
             } else {
                 self.activeModifierKeyCodes.remove(keyCode)
@@ -114,12 +131,7 @@ final class LocalSpeechShortcutRecorder: ObservableObject {
                 }
 
                 if self.activeModifierKeyCodes.isEmpty, !self.didCaptureKeyDown, !self.peakModifierKeyCodes.isEmpty {
-                    let codes = self.peakModifierKeyCodes
-                    let shortcut = HotkeyShortcut(
-                        keyCode: codes[0],
-                        modifierFlags: [],
-                        modifierKeyCodes: codes
-                    )
+                    let shortcut = Self.modifierOnlyShortcut(keyCodes: self.peakModifierKeyCodes)
                     let callback = self.onCaptured
                     self.stop()
                     callback?(shortcut)
