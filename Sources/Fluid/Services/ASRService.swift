@@ -1102,6 +1102,8 @@ final class ASRService: ObservableObject {
     private var externalCoreMLProvider: ExternalCoreMLTranscriptionProvider?
     private var cohereV2Providers: [SettingsStore.SpeechModel: CohereV2Provider] = [:]
     private var nemotronProviders: [NemotronProvider.Mode: NemotronProvider] = [:]
+    private var nemotronUnifiedProvider: NemotronUnifiedProvider?
+    private var hybridLiveCohereProvider: HybridLiveCohereProvider?
     private var whisperProvider: WhisperProvider?
     private var appleSpeechProvider: AppleSpeechProvider?
     /// Stored as Any? because @available cannot be applied to stored properties
@@ -1254,6 +1256,10 @@ final class ASRService: ObservableObject {
             return self.getCohereV2Provider(for: model)
         case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
             return self.getNemotronProvider(mode: model.nemotronProviderMode)
+        case .nemotronUnified:
+            return self.getNemotronUnifiedProvider()
+        case .hybridLiveCohereV2:
+            return self.getHybridLiveCohereProvider()
         case .qwen3Asr:
             return self.getFluidAudioProvider()
         default:
@@ -1310,6 +1316,25 @@ final class ASRService: ObservableObject {
         if let existing = self.nemotronProviders[mode] { return existing }
         let provider = NemotronProvider(mode: mode)
         self.nemotronProviders[mode] = provider
+        DebugLogger.shared.info("ASRService: Created \(provider.name) provider", source: "ASRService")
+        return provider
+    }
+
+    private func getNemotronUnifiedProvider() -> NemotronUnifiedProvider {
+        if let existing = self.nemotronUnifiedProvider { return existing }
+        let provider = NemotronUnifiedProvider()
+        self.nemotronUnifiedProvider = provider
+        DebugLogger.shared.info("ASRService: Created \(provider.name) provider", source: "ASRService")
+        return provider
+    }
+
+    private func getHybridLiveCohereProvider() -> HybridLiveCohereProvider {
+        if let existing = self.hybridLiveCohereProvider { return existing }
+        let provider = HybridLiveCohereProvider(
+            liveProvider: self.getNemotronUnifiedProvider(),
+            finalizerProvider: self.getCohereV2Provider(for: .cohereV2)
+        )
+        self.hybridLiveCohereProvider = provider
         DebugLogger.shared.info("ASRService: Created \(provider.name) provider", source: "ASRService")
         return provider
     }
@@ -1399,6 +1424,10 @@ final class ASRService: ObservableObject {
             return CohereV2Provider(model: model)
         case .nemotronOffline, .nemotronStreaming, .nemotronStreaming320:
             return NemotronProvider(mode: model.nemotronProviderMode)
+        case .nemotronUnified:
+            return NemotronUnifiedProvider()
+        case .hybridLiveCohereV2:
+            return HybridLiveCohereProvider()
         case .qwen3Asr:
             // Qwen support removed; route legacy requests to Parakeet v3.
             return FluidAudioProvider(modelOverride: .parakeetTDT, configureWordBoosting: false)

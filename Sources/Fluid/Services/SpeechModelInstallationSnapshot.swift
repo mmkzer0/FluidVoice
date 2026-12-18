@@ -21,6 +21,8 @@ final class SpeechModelInstallationSnapshot: ObservableObject {
             case cohere(ExternalCoreMLASRModelSpec, storedPath: String?)
             case cohereV2(CohereV2SpeechModelCatalog.Descriptor, fastMode: Bool = false)
             case nemotron(folder: String)
+            case nemotronUnified(tier: SettingsStore.NemotronUnifiedLatencyTier)
+            case hybridLiveCohereV2(tier: SettingsStore.NemotronUnifiedLatencyTier, fastMode: Bool)
             case whisper(file: String, expectedBytes: Int64)
             case unavailable
         }
@@ -249,6 +251,14 @@ final class SpeechModelInstallationSnapshot: ObservableObject {
                     kind = .nemotron(folder: "nemotron-3.5-asr-offline-6bit-CoreML")
                 case .nemotronStreaming, .nemotronStreaming320:
                     kind = .nemotron(folder: "nemotron-3.5-asr-streaming320-int8-CoreML")
+                case .nemotronUnified:
+                    kind = .nemotronUnified(tier: SettingsStore.shared.selectedNemotronUnifiedLatencyTier)
+                case .hybridLiveCohereV2:
+                    let fastMode = SettingsStore.shared.cohereV2FastModePreference(for: .cohereV2) != false && CohereV2SpeechModelCatalog.fastModeIsSupported
+                    kind = .hybridLiveCohereV2(
+                        tier: SettingsStore.shared.selectedNemotronUnifiedLatencyTier,
+                        fastMode: fastMode
+                    )
                 default:
                     kind = .unavailable
                 }
@@ -321,6 +331,25 @@ final class SpeechModelInstallationSnapshot: ObservableObject {
             case let .nemotron(folder):
                 #if arch(arm64)
                 exists = caches.map { NemotronProvider.artifactsAreComplete(at: $0.appendingPathComponent(folder, isDirectory: true)) } ?? false
+                #else
+                exists = false
+                #endif
+            case let .nemotronUnified(tier):
+                #if arch(arm64)
+                exists = NemotronUnifiedEngine.installedDirectory(for: tier) != nil
+                #else
+                exists = false
+                #endif
+            case let .hybridLiveCohereV2(tier, fastMode):
+                #if arch(arm64)
+                let liveInstalled = NemotronUnifiedEngine.installedDirectory(for: tier) != nil
+                let cohereInstalled: Bool
+                if let models, let cohereDesc = CohereV2SpeechModelCatalog.descriptor(forModelID: SettingsStore.SpeechModel.cohereV2.rawValue) {
+                    cohereInstalled = cohereDesc.isInstalled(in: models, fastMode: fastMode)
+                } else {
+                    cohereInstalled = false
+                }
+                exists = liveInstalled && cohereInstalled
                 #else
                 exists = false
                 #endif

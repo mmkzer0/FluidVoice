@@ -429,6 +429,10 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
             return "Nemotron 3.5 Multilingual is slower but more accurate. Supports around 40 languages with auto or manual language selection. Best on Apple Silicon with 8GB+ RAM."
         case .nemotronStreaming, .nemotronStreaming320:
             return "Nemotron Speech 3.5 Streaming Capable uses NVIDIA's streaming CoreML pipeline. Supports around 40 languages with auto or manual language selection."
+        case .nemotronUnified:
+            return "Nemotron Labs Unified 0.6B INT8 streams live partials on the Apple Neural Engine (0% GPU) across 25 European languages."
+        case .hybridLiveCohereV2:
+            return "Hybrid mode streams instant ANE partials via Nemotron Unified 0.6B and refines the final utterance on stop with Cohere Transcribe 2 (2B Metal) from the same PCM buffer."
         default:
             return "Whisper models support 99 languages and work on any Mac."
         }

@@ -29,6 +29,9 @@ struct SettingsBackupPayload: Codable, Equatable {
     // swiftlint:disable:next discouraged_optional_collection
     var cohereV2FastModeModelIDs: [String]? = nil
     let selectedNemotronLanguage: SettingsStore.NemotronLanguage?
+    /// Optional so older backups preserve the current Nemotron Unified latency/language choices.
+    var selectedNemotronUnifiedLatencyTier: SettingsStore.NemotronUnifiedLatencyTier? = nil
+    var selectedNemotronUnifiedLanguage: SettingsStore.NemotronUnifiedLanguage? = nil
     let selectedAppleSpeechLocaleIdentifier: String?
     /// Stable final-meeting backend ID. Optional so backups from before backend selection decode.
     let meetingTranscriptionBackendID: String?
