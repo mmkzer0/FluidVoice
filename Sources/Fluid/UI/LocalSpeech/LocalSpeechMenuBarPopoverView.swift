@@ -1,7 +1,8 @@
 import AppKit
+import MiniTheme
 import SwiftUI
 
-/// Compact dark menu bar popover for hot-swapping Local Speech profiles and controls.
+/// Thin `MiniTheme`-powered menu bar quick-switcher over FluidVoice's 6 Local Speech profiles.
 struct LocalSpeechMenuBarPopoverView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var asrService: ASRService
@@ -10,278 +11,143 @@ struct LocalSpeechMenuBarPopoverView: View {
     let onOpenClassicMenu: () -> Void
     let onQuit: () -> Void
 
-    @State private var hoveredProfile: LocalSpeechProfile?
     @State private var isPreparingSwitch: Bool = false
+    @State private var showAppearanceDrawer: Bool = false
+
+    private var theme: MiniTheme {
+        LocalSpeechThemeAdapter.currentTheme(from: self.settings)
+    }
 
     private var activeProfile: LocalSpeechProfile? {
         LocalSpeechProfile.current(from: self.settings)
     }
 
-    private var statusPresentation: (label: String, tint: Color) {
-        if self.asrService.isRunning {
-            return ("Listening", Color(red: 0.94, green: 0.36, blue: 0.36))
-        }
-        if self.isPreparingSwitch || self.asrService.isLoadingModel {
-            return ("Loading", Color(red: 0.92, green: 0.72, blue: 0.28))
-        }
-        if self.asrService.isAsrReady {
-            return ("Ready", Color(red: 0.24, green: 0.72, blue: 0.62))
-        }
-        return ("Idle", Color.secondary)
+    private var status: LocalSpeechThemeAdapter.StatusPresentation {
+        LocalSpeechThemeAdapter.statusPresentation(
+            isRunning: self.asrService.isRunning,
+            isPreparingSwitch: self.isPreparingSwitch,
+            isLoadingModel: self.asrService.isLoadingModel,
+            isAsrReady: self.asrService.isAsrReady
+        )
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            self.headerRow
+        let p = self.theme.palette
 
-            VStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: 11) {
+            MiniHeaderBar(
+                title: "Local Speech",
+                statusLabel: self.status.label,
+                statusKind: self.status.kind,
+                waveformState: self.status.waveform
+            )
+
+            VStack(spacing: self.theme.layout == .expressive ? 5 : 3) {
                 ForEach(LocalSpeechProfile.allCases) { profile in
-                    self.profileRow(profile)
+                    MiniRailRow(
+                        indexLabel: self.theme.layout == .expressive ? profile.railIndexLabel : nil,
+                        title: profile.title,
+                        badge: profile.hardwareBadge,
+                        isSelected: self.activeProfile == profile,
+                        isDimmed: !profile.isInstalled
+                    ) {
+                        self.selectProfile(profile)
+                    }
                 }
             }
 
-            Divider()
-                .overlay(Color.white.opacity(0.08))
-                .padding(.vertical, 2)
+            MiniDivider()
+                .padding(.vertical, 1)
 
-            VStack(spacing: 9) {
-                self.pushToTalkRow
+            VStack(spacing: 8) {
+                MiniControlRow("Push-to-talk") {
+                    MiniKeycap(self.settings.hotkeyShortcut.displayString, action: self.onOpenShortcutSettings)
+                        .help("Configure dictation shortcut")
+                }
 
                 if self.activeProfile?.supportsCohereTranscriptMode == true {
-                    self.cohereTranscriptModeRow
+                    MiniControlRow("Transcript Mode") {
+                        let isClean = self.settings.selectedCohereV2TranscriptMode == .clean
+                        MiniTogglePill(label: isClean ? "Clean" : "Verbatim", isActive: isClean) {
+                            self.settings.selectedCohereV2TranscriptMode = isClean ? .verbatim : .clean
+                        }
+                        .help("Toggle native Cohere Clean vs Verbatim mode")
+                    }
                 }
 
                 if self.activeProfile?.supportsUnifiedLatencyTier == true {
-                    self.unifiedLatencyRow
+                    MiniControlRow("Streaming Window") {
+                        MiniTogglePill(
+                            label: self.settings.selectedNemotronUnifiedLatencyTier.shortLabel,
+                            isActive: true,
+                            monospaced: true
+                        ) {
+                            let next: SettingsStore.NemotronUnifiedLatencyTier =
+                                self.settings.selectedNemotronUnifiedLatencyTier == .low560ms ? .balanced1120ms : .low560ms
+                            self.settings.selectedNemotronUnifiedLatencyTier = next
+                            self.reloadProvider()
+                        }
+                        .help("Switch Nemotron Unified streaming latency tier (560ms vs 1120ms)")
+                    }
                 }
 
-                self.postProcessingRow
+                MiniControlRow("Text Post-Processing") {
+                    MiniTogglePill(
+                        label: self.settings.enableAIProcessing ? "On" : "Off",
+                        isActive: self.settings.enableAIProcessing
+                    ) {
+                        self.settings.enableAIProcessing.toggle()
+                    }
+                    .help("Toggle LLM post-processing after transcription")
+                }
             }
 
-            Divider()
-                .overlay(Color.white.opacity(0.08))
-                .padding(.top, 2)
+            if self.showAppearanceDrawer {
+                MiniDivider()
+                MiniAppearancePicker(
+                    layout: LocalSpeechThemeAdapter.layoutBinding(for: self.settings),
+                    style: LocalSpeechThemeAdapter.themeStyleBinding(for: self.settings),
+                    compact: true
+                )
+            }
 
-            self.footerRow
+            MiniDivider()
+
+            self.footerRow(palette: p)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 15)
         .padding(.vertical, 14)
-        .frame(width: 318)
-        .background(Color(red: 0.11, green: 0.12, blue: 0.15))
-        .preferredColorScheme(.dark)
+        .frame(width: 326)
+        .background(p.surface.color)
+        .miniTheme(self.theme)
+        .preferredColorScheme(self.theme.style.preferredColorScheme)
     }
 
-    // MARK: - Subviews
-
-    private var headerRow: some View {
-        HStack {
-            Text("Local Speech")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundColor(Color.white.opacity(0.92))
-
-            Spacer()
-
-            let status = self.statusPresentation
-            Text(status.label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(status.tint)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(
-                    Capsule()
-                        .fill(status.tint.opacity(0.14))
-                )
-        }
-    }
-
-    private func profileRow(_ profile: LocalSpeechProfile) -> some View {
-        let isSelected = self.activeProfile == profile
-        let isHovered = self.hoveredProfile == profile
-
-        return Button {
-            self.selectProfile(profile)
-        } label: {
-            HStack(spacing: 10) {
-                self.radioIndicator(selected: isSelected)
-
-                Text(profile.title)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundColor(isSelected ? Color.white.opacity(0.95) : Color.white.opacity(0.68))
-                    .lineLimit(1)
-
-                Spacer(minLength: 6)
-
-                Text(profile.hardwareBadge)
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(isSelected ? Color(red: 0.68, green: 0.72, blue: 0.90) : Color.white.opacity(0.36))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(Color.white.opacity(isSelected ? 0.08 : 0.04))
-                    )
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(isHovered ? Color.white.opacity(0.06) : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            self.hoveredProfile = hovering ? profile : (self.hoveredProfile == profile ? nil : self.hoveredProfile)
-        }
-    }
-
-    private func radioIndicator(selected: Bool) -> some View {
-        ZStack {
-            Circle()
-                .fill(selected ? Color(red: 0.65, green: 0.69, blue: 0.88) : Color.clear)
-                .frame(width: 15, height: 15)
-                .overlay(
-                    Circle()
-                        .strokeBorder(
-                            selected ? Color.clear : Color.white.opacity(0.24),
-                            lineWidth: 1.25
-                        )
-                )
-
-            if selected {
-                Circle()
-                    .fill(Color(red: 0.11, green: 0.12, blue: 0.15))
-                    .frame(width: 5, height: 5)
-            }
-        }
-    }
-
-    private var pushToTalkRow: some View {
-        HStack {
-            Text("Push-to-talk")
-                .font(.system(size: 12.5))
-                .foregroundColor(Color.white.opacity(0.56))
-
-            Spacer()
-
-            Button(action: self.onOpenShortcutSettings) {
-                Text(self.settings.hotkeyShortcut.displayString)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundColor(Color.white.opacity(0.84))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.08))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Configure dictation shortcut")
-        }
-    }
-
-    private var cohereTranscriptModeRow: some View {
-        HStack {
-            Text("Transcript Mode")
-                .font(.system(size: 12.5))
-                .foregroundColor(Color.white.opacity(0.56))
-
-            Spacer()
-
-            Button {
-                self.settings.selectedCohereV2TranscriptMode =
-                    self.settings.selectedCohereV2TranscriptMode == .clean ? .verbatim : .clean
-            } label: {
-                let isClean = self.settings.selectedCohereV2TranscriptMode == .clean
-                Text(isClean ? "Clean" : "Verbatim")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(isClean ? Color(red: 0.44, green: 0.80, blue: 0.72) : Color.white.opacity(0.80))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        Capsule()
-                            .fill(isClean ? Color(red: 0.24, green: 0.72, blue: 0.62).opacity(0.15) : Color.white.opacity(0.08))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Toggle native Cohere Clean vs Verbatim mode")
-        }
-    }
-
-    private var unifiedLatencyRow: some View {
-        HStack {
-            Text("Streaming Window")
-                .font(.system(size: 12.5))
-                .foregroundColor(Color.white.opacity(0.56))
-
-            Spacer()
-
-            Button {
-                let next: SettingsStore.NemotronUnifiedLatencyTier =
-                    self.settings.selectedNemotronUnifiedLatencyTier == .low560ms ? .balanced1120ms : .low560ms
-                self.settings.selectedNemotronUnifiedLatencyTier = next
-                self.reloadProvider()
-            } label: {
-                Text(self.settings.selectedNemotronUnifiedLatencyTier.shortLabel)
-                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.82))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(0.08))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Switch Nemotron Unified streaming latency tier (560ms vs 1120ms)")
-        }
-    }
-
-    private var postProcessingRow: some View {
-        HStack {
-            Text("Text Post-Processing")
-                .font(.system(size: 12.5))
-                .foregroundColor(Color.white.opacity(0.56))
-
-            Spacer()
-
-            Button {
-                self.settings.enableAIProcessing.toggle()
-            } label: {
-                let isOn = self.settings.enableAIProcessing
-                Text(isOn ? "On" : "Off")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(isOn ? Color(red: 0.68, green: 0.74, blue: 0.96) : Color.white.opacity(0.70))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        Capsule()
-                            .fill(isOn ? Color(red: 0.45, green: 0.55, blue: 0.92).opacity(0.20) : Color.white.opacity(0.08))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Toggle LLM post-processing after transcription")
-        }
-    }
-
-    private var footerRow: some View {
-        HStack(spacing: 12) {
+    private func footerRow(palette: MiniPaletteTokens) -> some View {
+        HStack(spacing: 10) {
             Button("Settings...", action: self.onOpenSettings)
                 .buttonStyle(.plain)
-                .font(.system(size: 11.5))
-                .foregroundColor(Color.white.opacity(0.54))
+                .font(self.theme.typography.footerAction)
+                .foregroundStyle(palette.inkSecondary.color)
+
+            Button(self.showAppearanceDrawer ? "Hide Theme" : "Theme") {
+                self.showAppearanceDrawer.toggle()
+            }
+            .buttonStyle(.plain)
+            .font(self.theme.typography.footerAction)
+            .foregroundStyle(self.showAppearanceDrawer ? palette.accentPrimary.color : palette.inkSecondary.color)
 
             Button("Full Menu", action: self.onOpenClassicMenu)
                 .buttonStyle(.plain)
-                .font(.system(size: 11.5))
-                .foregroundColor(Color.white.opacity(0.54))
+                .font(self.theme.typography.footerAction)
+                .foregroundStyle(palette.inkSecondary.color)
 
             Spacer()
 
             Button("Quit", action: self.onQuit)
                 .buttonStyle(.plain)
-                .font(.system(size: 11.5))
-                .foregroundColor(Color.white.opacity(0.46))
+                .font(self.theme.typography.footerAction)
+                .foregroundStyle(palette.inkMuted.color)
         }
     }
 

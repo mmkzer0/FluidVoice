@@ -32,6 +32,8 @@ struct SettingsBackupPayload: Codable, Equatable {
     /// Optional so older backups preserve the current Nemotron Unified latency/language choices.
     var selectedNemotronUnifiedLatencyTier: SettingsStore.NemotronUnifiedLatencyTier? = nil
     var selectedNemotronUnifiedLanguage: SettingsStore.NemotronUnifiedLanguage? = nil
+    var localSpeechLayoutStyleID: String? = nil
+    var localSpeechThemeStyleID: String? = nil
     let selectedAppleSpeechLocaleIdentifier: String?
     /// Stable final-meeting backend ID. Optional so backups from before backend selection decode.
     let meetingTranscriptionBackendID: String?

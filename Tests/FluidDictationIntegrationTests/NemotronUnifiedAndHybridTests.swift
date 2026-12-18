@@ -1,5 +1,6 @@
 import CoreML
 @testable import FluidVoice_Debug
+import MiniTheme
 import XCTest
 
 @MainActor
@@ -249,5 +250,66 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
         let icon = LocalSpeechMenuBarIcon.waveformTemplateImage()
         XCTAssertTrue(icon.isTemplate)
         XCTAssertEqual(icon.size, NSSize(width: 18, height: 18))
+    }
+
+    func testMiniThemeAdapterPersistenceFallbackAndProfileMetadata() throws {
+        let settings = SettingsStore.shared
+        let originalLayout = settings.localSpeechLayoutStyleID
+        let originalTheme = settings.localSpeechThemeStyleID
+        defer {
+            settings.localSpeechLayoutStyleID = originalLayout
+            settings.localSpeechThemeStyleID = originalTheme
+        }
+
+        // Unknown raw IDs fall back cleanly to Classic + Moonlit Iris
+        XCTAssertEqual(LocalSpeechThemeAdapter.resolveLayout(from: "unknown-layout"), .classic)
+        XCTAssertEqual(LocalSpeechThemeAdapter.resolveThemeStyle(from: "unknown-palette"), .moonlitIris)
+
+        // Orthogonal Layout x Palette selection resolves and round-trips through SettingsBackupPayload
+        settings.localSpeechLayoutStyleID = MiniLayoutStyle.expressive.rawValue
+        settings.localSpeechThemeStyleID = MiniThemeStyle.iridescentDoll.rawValue
+
+        let active = LocalSpeechThemeAdapter.currentTheme(from: settings)
+        XCTAssertEqual(active.layout, .expressive)
+        XCTAssertEqual(active.style, .iridescentDoll)
+
+        let encoded = try JSONEncoder().encode(settings.makeBackupPayload())
+        let decoded = try JSONDecoder().decode(SettingsBackupPayload.self, from: encoded)
+        XCTAssertEqual(decoded.localSpeechLayoutStyleID, MiniLayoutStyle.expressive.rawValue)
+        XCTAssertEqual(decoded.localSpeechThemeStyleID, MiniThemeStyle.iridescentDoll.rawValue)
+
+        settings.localSpeechLayoutStyleID = MiniLayoutStyle.classic.rawValue
+        settings.localSpeechThemeStyleID = MiniThemeStyle.plumRicePaper.rawValue
+        try settings.restore(from: decoded)
+        XCTAssertEqual(settings.localSpeechLayoutStyleID, MiniLayoutStyle.expressive.rawValue)
+        XCTAssertEqual(settings.localSpeechThemeStyleID, MiniThemeStyle.iridescentDoll.rawValue)
+
+        // All 6 profiles have unique editorial rail indices 01..06
+        let indices = LocalSpeechProfile.allCases.map(\.railIndexLabel)
+        XCTAssertEqual(indices, ["01", "02", "03", "04", "05", "06"])
+
+        // Status mapping covers active, pending, ready, and idle states
+        XCTAssertEqual(
+            LocalSpeechThemeAdapter.statusPresentation(isRunning: true, isPreparingSwitch: false, isLoadingModel: false, isAsrReady: true),
+            .init(label: "Listening", kind: .active, waveform: .listening)
+        )
+        XCTAssertEqual(
+            LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: true, isLoadingModel: false, isAsrReady: true),
+            .init(label: "Loading", kind: .pending, waveform: .finalizing)
+        )
+        XCTAssertEqual(
+            LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: false, isLoadingModel: false, isAsrReady: true),
+            .init(label: "Ready", kind: .ready, waveform: .idle)
+        )
+        XCTAssertEqual(
+            LocalSpeechThemeAdapter.statusPresentation(isRunning: false, isPreparingSwitch: false, isLoadingModel: false, isAsrReady: false),
+            .init(label: "Idle", kind: .idle, waveform: .idle)
+        )
+
+        for state in MiniWaveformState.allCases {
+            let img = LocalSpeechMenuBarIcon.waveformTemplateImage(state: state)
+            XCTAssertTrue(img.isTemplate)
+            XCTAssertEqual(img.size, NSSize(width: 18, height: 18))
+        }
     }
 }

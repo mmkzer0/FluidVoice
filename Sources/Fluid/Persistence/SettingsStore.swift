@@ -3870,6 +3870,8 @@ final class SettingsStore: ObservableObject {
             selectedNemotronLanguage: self.selectedNemotronLanguage,
             selectedNemotronUnifiedLatencyTier: self.selectedNemotronUnifiedLatencyTier,
             selectedNemotronUnifiedLanguage: self.selectedNemotronUnifiedLanguage,
+            localSpeechLayoutStyleID: self.localSpeechLayoutStyleID,
+            localSpeechThemeStyleID: self.localSpeechThemeStyleID,
             selectedAppleSpeechLocaleIdentifier: self.selectedAppleSpeechLocaleIdentifier,
             meetingTranscriptionBackendID: self.meetingTranscriptionBackendID.rawValue,
             hotkeyShortcut: self.hotkeyShortcut,
@@ -4040,6 +4042,12 @@ final class SettingsStore: ObservableObject {
         }
         if let selectedNemotronUnifiedLanguage = payload.selectedNemotronUnifiedLanguage {
             self.selectedNemotronUnifiedLanguage = selectedNemotronUnifiedLanguage
+        }
+        if let localSpeechLayoutStyleID = payload.localSpeechLayoutStyleID, !localSpeechLayoutStyleID.isEmpty {
+            self.localSpeechLayoutStyleID = localSpeechLayoutStyleID
+        }
+        if let localSpeechThemeStyleID = payload.localSpeechThemeStyleID, !localSpeechThemeStyleID.isEmpty {
+            self.localSpeechThemeStyleID = localSpeechThemeStyleID
         }
         if let selectedAppleSpeechLocaleIdentifier = payload.selectedAppleSpeechLocaleIdentifier {
             self.selectedAppleSpeechLocaleIdentifier = selectedAppleSpeechLocaleIdentifier
@@ -6509,6 +6517,8 @@ private extension SettingsStore {
         static let selectedNemotronLanguage = "SelectedNemotronLanguage"
         static let selectedNemotronUnifiedLatencyTier = "SelectedNemotronUnifiedLatencyTier"
         static let selectedNemotronUnifiedLanguage = "SelectedNemotronUnifiedLanguage"
+        static let localSpeechLayoutStyleID = "LocalSpeechLayoutStyleID"
+        static let localSpeechThemeStyleID = "LocalSpeechThemeStyleID"
         static let selectedAppleSpeechLocaleIdentifier = "SelectedAppleSpeechLocaleIdentifier"
         static let externalCoreMLArtifactsDirectories = "ExternalCoreMLArtifactsDirectories"
 
@@ -7055,6 +7065,34 @@ extension SettingsStore {
             objectWillChange.send()
             self.defaults.set(newValue.rawValue, forKey: Keys.selectedNemotronUnifiedLanguage)
             NotificationCenter.default.post(name: .nemotronUnifiedSettingsChanged, object: nil)
+        }
+    }
+
+    /// Raw layout identifier persisted for the MiniTheme Local Speech surface (defaults to "classic").
+    var localSpeechLayoutStyleID: String {
+        get {
+            if let value = self.defaults.string(forKey: Keys.localSpeechLayoutStyleID), !value.isEmpty {
+                return value
+            }
+            return "classic"
+        }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.localSpeechLayoutStyleID)
+        }
+    }
+
+    /// Raw palette identifier persisted for the MiniTheme Local Speech surface (defaults to "moonlitIris").
+    var localSpeechThemeStyleID: String {
+        get {
+            if let value = self.defaults.string(forKey: Keys.localSpeechThemeStyleID), !value.isEmpty {
+                return value
+            }
+            return "moonlitIris"
+        }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.localSpeechThemeStyleID)
         }
     }
 
