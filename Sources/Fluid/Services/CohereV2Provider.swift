@@ -58,6 +58,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     private let descriptor: CohereV2SpeechModelCatalog.Descriptor
     private let modelsDirectoryOverride: URL?
     private let languageProvider: () -> SettingsStore.CohereV2Language
+    private let transcriptModeProvider: () -> SettingsStore.CohereV2TranscriptMode
     private let fastModeProvider: () -> Bool?
     private let fastModeSetup: CohereV2SpeechModelCatalog.FastModeSetup?
     private let streamStateLock = NSLock()
@@ -65,12 +66,14 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     private var loadedEngineIsMetal: Bool = false
     private var activeStreamSampleCount: Int = 0
     private var activeStreamLanguage: String?
+    private var activeStreamTranscriptMode: SettingsStore.CohereV2TranscriptMode?
     private var lastStreamPartialText: String = ""
 
     init(
         model: SettingsStore.SpeechModel,
         modelsDirectory: URL? = nil,
         languageProvider: @escaping () -> SettingsStore.CohereV2Language = { SettingsStore.shared.selectedCohereV2Language },
+        transcriptModeProvider: @escaping () -> SettingsStore.CohereV2TranscriptMode = { SettingsStore.shared.selectedCohereV2TranscriptMode },
         fastModeProvider: (() -> Bool?)? = nil,
         fastModeSetup: CohereV2SpeechModelCatalog.FastModeSetup? = nil
     ) {
@@ -79,6 +82,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         self.name = descriptor.displayName
         self.modelsDirectoryOverride = modelsDirectory
         self.languageProvider = languageProvider
+        self.transcriptModeProvider = transcriptModeProvider
         self.fastModeSetup = fastModeSetup
         self.fastModeProvider = fastModeProvider ?? { SettingsStore.shared.cohereV2FastModePreference(for: model) }
     }
@@ -163,7 +167,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         } else {
             self.setLoadedEngineIsMetal(false)
         }
-        self.setActiveStreamState(sampleCount: 0, language: nil)
+        self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
         self.lastStreamPartialText = ""
         self.isReady = true
         DebugLogger.shared.info(
@@ -179,11 +183,14 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     nonisolated static func incrementalPreviewDeltaStart(
         activeStreamLanguage: String?,
         currentLanguage: String,
+        activeStreamTranscriptMode: SettingsStore.CohereV2TranscriptMode? = nil,
+        currentTranscriptMode: SettingsStore.CohereV2TranscriptMode? = nil,
         acceptedSampleCount: Int,
         totalSampleCount: Int
     ) -> Int? {
         guard let activeStreamLanguage,
               activeStreamLanguage == currentLanguage,
+              activeStreamTranscriptMode == currentTranscriptMode,
               acceptedSampleCount > 0,
               totalSampleCount > acceptedSampleCount
         else { return nil }
@@ -195,6 +202,8 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         return Self.incrementalPreviewDeltaStart(
             activeStreamLanguage: state.language,
             currentLanguage: self.currentLanguageCode(),
+            activeStreamTranscriptMode: state.transcriptMode,
+            currentTranscriptMode: self.currentTranscriptMode(),
             acceptedSampleCount: state.sampleCount,
             totalSampleCount: totalSampleCount
         )
@@ -203,8 +212,10 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     func transcribeStreamingDelta(_ newSamples: [Float], totalSampleCount: Int) async throws -> ASRTranscriptionResult {
         let manager = try self.requireManager()
         let language = self.currentLanguageCode()
+        let transcriptMode = self.currentTranscriptMode()
         let state = self.activeStreamStateSnapshot()
         guard state.language == language,
+              state.transcriptMode == transcriptMode,
               state.sampleCount > 0,
               state.sampleCount + newSamples.count == totalSampleCount
         else {
@@ -212,7 +223,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
             throw Self.makeError("Cohere streaming delta no longer matches the active session.")
         }
 
-        self.setActiveStreamState(sampleCount: totalSampleCount, language: language)
+        self.setActiveStreamState(sampleCount: totalSampleCount, language: language, transcriptMode: transcriptMode)
         if !newSamples.isEmpty {
             do {
                 let partial: CohereV2Partial?
@@ -237,11 +248,17 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     func transcribeStreaming(_ samples: [Float]) async throws -> ASRTranscriptionResult {
         let manager = try self.requireManager()
         let language = self.currentLanguageCode()
-        try await self.ensureStreamMatches(samplesCount: samples.count, language: language, manager: manager)
+        let transcriptMode = self.currentTranscriptMode()
+        try await self.ensureStreamMatches(
+            samplesCount: samples.count,
+            language: language,
+            transcriptMode: transcriptMode,
+            manager: manager
+        )
 
         let acceptedSamples = self.activeStreamStateSnapshot().sampleCount
         let delta = Array(samples.dropFirst(acceptedSamples))
-        self.setActiveStreamState(sampleCount: samples.count, language: language)
+        self.setActiveStreamState(sampleCount: samples.count, language: language, transcriptMode: transcriptMode)
         if !delta.isEmpty {
             do {
                 let partial: CohereV2Partial?
@@ -267,13 +284,19 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     func transcribeFinal(_ samples: [Float]) async throws -> ASRTranscriptionResult {
         let manager = try self.requireManager()
         let language = self.currentLanguageCode()
+        let transcriptMode = self.currentTranscriptMode()
+        let fluidAudioMode = self.fluidAudioTranscriptMode(for: transcriptMode)
         let startedAt = Date()
         let finalText: String
 
         let streamState = self.activeStreamStateSnapshot()
-        if streamState.language == language, streamState.sampleCount > 0, samples.count >= streamState.sampleCount {
+        if streamState.language == language,
+           streamState.transcriptMode == transcriptMode,
+           streamState.sampleCount > 0,
+           samples.count >= streamState.sampleCount
+        {
             let remaining = Array(samples.dropFirst(streamState.sampleCount))
-            self.setActiveStreamState(sampleCount: 0, language: nil)
+            self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
             self.lastStreamPartialText = ""
             if self.usesGPUDuringTranscription {
                 finalText = try await DictationGPUCoordinator.shared.withExclusiveASR(isFinal: true) {
@@ -289,17 +312,17 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
             if canSkipTiming {
                 if self.usesGPUDuringTranscription {
                     finalText = try await DictationGPUCoordinator.shared.withExclusiveASR(isFinal: true) {
-                        try await manager.transcribeWindow(samples: samples, language: language, timed: false).text
+                        try await manager.transcribeWindow(samples: samples, language: language, mode: fluidAudioMode, timed: false).text
                     }
                 } else {
-                    finalText = try await manager.transcribeWindow(samples: samples, language: language, timed: false).text
+                    finalText = try await manager.transcribeWindow(samples: samples, language: language, mode: fluidAudioMode, timed: false).text
                 }
             } else if self.usesGPUDuringTranscription {
                 finalText = try await DictationGPUCoordinator.shared.withExclusiveASR(isFinal: true) {
-                    try await manager.transcribe(audioSamples: samples, language: language).text
+                    try await manager.transcribe(audioSamples: samples, language: language, mode: fluidAudioMode).text
                 }
             } else {
-                finalText = try await manager.transcribe(audioSamples: samples, language: language).text
+                finalText = try await manager.transcribe(audioSamples: samples, language: language, mode: fluidAudioMode).text
             }
         }
 
@@ -308,7 +331,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         let rtf = audioSeconds > 0 ? elapsed / audioSeconds : 0
         DebugLogger.shared.info(
             "CohereV2Provider: final transcription finished in \(String(format: "%.2f", elapsed))s " +
-                "[model=\(self.descriptor.modelID), lang=\(language), audioSeconds=\(String(format: "%.2f", audioSeconds)), rtf=\(String(format: "%.2fx", rtf)), chars=\(finalText.count)]",
+                "[model=\(self.descriptor.modelID), lang=\(language), mode=\(transcriptMode.rawValue), audioSeconds=\(String(format: "%.2f", audioSeconds)), rtf=\(String(format: "%.2fx", rtf)), chars=\(finalText.count)]",
             source: "CohereV2Provider"
         )
         return ASRTranscriptionResult(text: finalText, confidence: finalText.isEmpty ? 0 : 1)
@@ -318,7 +341,8 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         let manager = try self.requireManager()
         await self.cancelActiveStreamIfNeeded(manager: manager)
         let language = self.currentLanguageCode()
-        let transcription = try await manager.transcribe(audioSamples: samples, language: language)
+        let mode = self.fluidAudioTranscriptMode(for: self.currentTranscriptMode())
+        let transcription = try await manager.transcribe(audioSamples: samples, language: language, mode: mode)
         return ASRTranscriptionResult(text: transcription.text, confidence: transcription.text.isEmpty ? 0 : 1)
     }
 
@@ -326,7 +350,8 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         let manager = try self.requireManager()
         await self.cancelActiveStreamIfNeeded(manager: manager)
         let language = self.currentLanguageCode()
-        let transcription = try await manager.transcribe(audioSamples: samples, language: language)
+        let mode = self.fluidAudioTranscriptMode(for: self.currentTranscriptMode())
+        let transcription = try await manager.transcribe(audioSamples: samples, language: language, mode: mode)
         let result = ASRTranscriptionResult(text: transcription.text, confidence: transcription.text.isEmpty ? 0 : 1)
         let words = transcription.words.map { ASRWordTiming(text: $0.text, start: $0.start, end: $0.end) }
         return (result, words)
@@ -336,12 +361,14 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         let manager = try self.requireManager()
         await self.cancelActiveStreamIfNeeded(manager: manager)
         let language = self.currentLanguageCode()
+        let transcriptMode = self.currentTranscriptMode()
+        let mode = self.fluidAudioTranscriptMode(for: transcriptMode)
         let startedAt = Date()
-        let transcription = try await manager.transcribe(audioFileAt: fileURL, language: language)
+        let transcription = try await manager.transcribe(audioFileAt: fileURL, language: language, mode: mode)
         let elapsed = Date().timeIntervalSince(startedAt)
         DebugLogger.shared.info(
             "CohereV2Provider: file transcription finished in \(String(format: "%.2f", elapsed))s " +
-                "[model=\(self.descriptor.modelID), lang=\(language), file=\(fileURL.lastPathComponent), chars=\(transcription.text.count)]",
+                "[model=\(self.descriptor.modelID), lang=\(language), mode=\(transcriptMode.rawValue), file=\(fileURL.lastPathComponent), chars=\(transcription.text.count)]",
             source: "CohereV2Provider"
         )
         return ASRTranscriptionResult(text: transcription.text, confidence: transcription.text.isEmpty ? 0 : 1)
@@ -349,7 +376,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
 
     func cancelStreamingSession() async {
         guard let manager = self.manager else {
-            self.setActiveStreamState(sampleCount: 0, language: nil)
+            self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
             self.lastStreamPartialText = ""
             return
         }
@@ -364,7 +391,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     func clearCache() async throws {
         self.isReady = false
         self.setLoadedEngineIsMetal(false)
-        self.setActiveStreamState(sampleCount: 0, language: nil)
+        self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
         self.lastStreamPartialText = ""
         if let manager = self.manager {
             await manager.cancelStream()
@@ -381,19 +408,25 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         }.value
     }
 
-    private func ensureStreamMatches(samplesCount: Int, language: String, manager: CohereV2AsrManager) async throws {
+    private func ensureStreamMatches(
+        samplesCount: Int,
+        language: String,
+        transcriptMode: SettingsStore.CohereV2TranscriptMode,
+        manager: CohereV2AsrManager
+    ) async throws {
         let state = self.activeStreamStateSnapshot()
         let needsRestart = state.language == nil
             || state.language != language
+            || state.transcriptMode != transcriptMode
             || samplesCount < state.sampleCount
         if needsRestart {
             await self.cancelActiveStreamIfNeeded(manager: manager)
             try await manager.startStream(
                 language: language,
-                mode: .verbatim,
+                mode: self.fluidAudioTranscriptMode(for: transcriptMode),
                 partialIntervalSeconds: self.activeDescriptor.streamPartialIntervalSeconds
             )
-            self.setActiveStreamState(sampleCount: 0, language: language)
+            self.setActiveStreamState(sampleCount: 0, language: language, transcriptMode: transcriptMode)
             self.lastStreamPartialText = ""
         }
     }
@@ -403,7 +436,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         if state.language != nil || state.sampleCount > 0 {
             await manager.cancelStream()
         }
-        self.setActiveStreamState(sampleCount: 0, language: nil)
+        self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
         self.lastStreamPartialText = ""
     }
 
@@ -419,21 +452,41 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         self.streamStateLock.unlock()
     }
 
-    private func activeStreamStateSnapshot() -> (sampleCount: Int, language: String?) {
+    private func activeStreamStateSnapshot() -> (
+        sampleCount: Int,
+        language: String?,
+        transcriptMode: SettingsStore.CohereV2TranscriptMode?
+    ) {
         self.streamStateLock.lock()
         defer { self.streamStateLock.unlock() }
-        return (self.activeStreamSampleCount, self.activeStreamLanguage)
+        return (self.activeStreamSampleCount, self.activeStreamLanguage, self.activeStreamTranscriptMode)
     }
 
-    private func setActiveStreamState(sampleCount: Int, language: String?) {
+    private func setActiveStreamState(
+        sampleCount: Int,
+        language: String?,
+        transcriptMode: SettingsStore.CohereV2TranscriptMode?
+    ) {
         self.streamStateLock.lock()
         self.activeStreamSampleCount = sampleCount
         self.activeStreamLanguage = language
+        self.activeStreamTranscriptMode = transcriptMode
         self.streamStateLock.unlock()
     }
 
     private func currentLanguageCode() -> String {
         self.languageProvider().rawValue
+    }
+
+    private func currentTranscriptMode() -> SettingsStore.CohereV2TranscriptMode {
+        self.transcriptModeProvider()
+    }
+
+    private func fluidAudioTranscriptMode(for mode: SettingsStore.CohereV2TranscriptMode) -> CohereV2TranscriptMode {
+        switch mode {
+        case .verbatim: return .verbatim
+        case .clean: return .clean
+        }
     }
 
     private func modelsRootDirectory() -> URL? {
@@ -474,6 +527,7 @@ final class CohereV2Provider: TranscriptionProvider {
         model: SettingsStore.SpeechModel,
         modelsDirectory: URL? = nil,
         languageProvider: @escaping () -> SettingsStore.CohereV2Language = { SettingsStore.shared.selectedCohereV2Language },
+        transcriptModeProvider: @escaping () -> SettingsStore.CohereV2TranscriptMode = { SettingsStore.shared.selectedCohereV2TranscriptMode },
         fastModeSetup _: CohereV2SpeechModelCatalog.FastModeSetup? = nil
     ) {
         self.name = model.cohereV2Descriptor?.displayName ?? "Cohere v2"

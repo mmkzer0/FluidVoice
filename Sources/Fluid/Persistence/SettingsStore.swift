@@ -3863,6 +3863,7 @@ final class SettingsStore: ObservableObject {
             selectedWhisperLanguageCode: Self.whisperLanguageBackupValue(for: self.selectedWhisperLanguageCode),
             selectedCohereLanguage: self.selectedCohereLanguage,
             selectedCohereV2Language: self.selectedCohereV2Language,
+            selectedCohereV2TranscriptMode: self.selectedCohereV2TranscriptMode,
             cohereV2FastModeAutomatic: fastModeIDs == nil ? true : nil,
             cohereV2FastModeModelIDs: fastModeIDs?.sorted(),
             selectedNemotronLanguage: self.selectedNemotronLanguage,
@@ -4016,6 +4017,9 @@ final class SettingsStore: ObservableObject {
         self.selectedCohereLanguage = payload.selectedCohereLanguage
         if let selectedCohereV2Language = payload.selectedCohereV2Language {
             self.selectedCohereV2Language = selectedCohereV2Language
+        }
+        if let selectedCohereV2TranscriptMode = payload.selectedCohereV2TranscriptMode {
+            self.selectedCohereV2TranscriptMode = selectedCohereV2TranscriptMode
         }
         if let fastModeModelIDs = payload.cohereV2FastModeModelIDs {
             self.cohereV2FastModeModelIDs = Set(fastModeModelIDs)
@@ -6445,6 +6449,7 @@ private extension SettingsStore {
         static let selectedWhisperLanguageCode = "SelectedWhisperLanguageCode"
         static let selectedCohereLanguage = "SelectedCohereLanguage"
         static let selectedCohereV2Language = "SelectedCohereV2Language"
+        static let selectedCohereV2TranscriptMode = "SelectedCohereV2TranscriptMode"
         static let cohereV2FastModeModelIDs = "CohereV2FastModeModelIDs"
         static let selectedNemotronLanguage = "SelectedNemotronLanguage"
         static let selectedAppleSpeechLocaleIdentifier = "SelectedAppleSpeechLocaleIdentifier"
@@ -6888,6 +6893,21 @@ extension SettingsStore {
         set {
             objectWillChange.send()
             self.defaults.set(newValue.rawValue, forKey: Keys.selectedCohereV2Language)
+        }
+    }
+
+    var selectedCohereV2TranscriptMode: CohereV2TranscriptMode {
+        get {
+            if let rawValue = self.defaults.string(forKey: Keys.selectedCohereV2TranscriptMode),
+               let mode = CohereV2TranscriptMode(rawValue: rawValue)
+            {
+                return mode
+            }
+            return .verbatim
+        }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue.rawValue, forKey: Keys.selectedCohereV2TranscriptMode)
         }
     }
 

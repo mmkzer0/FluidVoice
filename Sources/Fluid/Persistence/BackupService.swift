@@ -20,6 +20,8 @@ struct SettingsBackupPayload: Codable, Equatable {
     let selectedWhisperLanguageCode: String?
     let selectedCohereLanguage: SettingsStore.CohereLanguage
     var selectedCohereV2Language: SettingsStore.CohereV2Language? = nil
+    /// Optional so older backups preserve the current Clean/Verbatim choice.
+    var selectedCohereV2TranscriptMode: SettingsStore.CohereV2TranscriptMode? = nil
     /// A missing list means automatic only when marked. Older backups omitted both fields.
     var cohereV2FastModeAutomatic: Bool? = nil
     // swiftlint:disable:next discouraged_optional_collection

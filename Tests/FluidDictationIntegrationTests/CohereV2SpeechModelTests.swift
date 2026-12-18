@@ -383,6 +383,70 @@ final class CohereV2SpeechModelTests: XCTestCase {
         XCTAssertFalse(settings.cohereV2FastModePreference(for: .cohereV2Nano) == true, "an older backup leaves Fast mode as it is")
     }
 
+    func testCohereV2TranscriptModeDefaultsToVerbatimPersistsIndependentlyAndRoundTripsBackup() throws {
+        let settings = SettingsStore.shared
+        let previousModel = settings.selectedSpeechModel
+        let previousLanguage = settings.selectedCohereV2Language
+        let previousMode = settings.selectedCohereV2TranscriptMode
+        defer {
+            settings.selectedSpeechModel = previousModel
+            settings.selectedCohereV2Language = previousLanguage
+            settings.selectedCohereV2TranscriptMode = previousMode
+        }
+
+        UserDefaults.standard.removeObject(forKey: "SelectedCohereV2TranscriptMode")
+        XCTAssertEqual(settings.selectedCohereV2TranscriptMode, .verbatim)
+
+        settings.selectedSpeechModel = .cohereV2Nano
+        settings.selectedCohereV2Language = .german
+        settings.selectedCohereV2TranscriptMode = .clean
+        XCTAssertEqual(settings.selectedCohereV2TranscriptMode, .clean)
+        XCTAssertEqual(settings.selectedCohereV2Language, .german)
+        XCTAssertEqual(settings.selectedSpeechModel, .cohereV2Nano)
+
+        let encoded = try JSONEncoder().encode(settings.makeBackupPayload())
+        settings.selectedCohereV2TranscriptMode = .verbatim
+        try settings.restore(from: JSONDecoder().decode(SettingsBackupPayload.self, from: encoded))
+        XCTAssertEqual(settings.selectedCohereV2TranscriptMode, .clean)
+
+        var legacyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyJSON.removeValue(forKey: "selectedCohereV2TranscriptMode")
+        settings.selectedCohereV2TranscriptMode = .clean
+        try settings.restore(
+            from: JSONDecoder().decode(
+                SettingsBackupPayload.self,
+                from: JSONSerialization.data(withJSONObject: legacyJSON)
+            )
+        )
+        XCTAssertEqual(settings.selectedCohereV2TranscriptMode, .clean)
+    }
+
+    #if arch(arm64)
+    func testIncrementalPreviewDeltaStartInvalidatesWhenTranscriptModeChanges() {
+        XCTAssertEqual(
+            CohereV2Provider.incrementalPreviewDeltaStart(
+                activeStreamLanguage: "auto",
+                currentLanguage: "auto",
+                activeStreamTranscriptMode: .clean,
+                currentTranscriptMode: .clean,
+                acceptedSampleCount: 16_000,
+                totalSampleCount: 32_000
+            ),
+            16_000
+        )
+        XCTAssertNil(
+            CohereV2Provider.incrementalPreviewDeltaStart(
+                activeStreamLanguage: "auto",
+                currentLanguage: "auto",
+                activeStreamTranscriptMode: .verbatim,
+                currentTranscriptMode: .clean,
+                acceptedSampleCount: 16_000,
+                totalSampleCount: 32_000
+            )
+        )
+    }
+    #endif
+
     private func installCohereV2Fixture(size: String, at directory: URL, metal: Bool = false) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let manifest: [String: Any] = [
