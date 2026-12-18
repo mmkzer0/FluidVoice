@@ -2627,7 +2627,7 @@ struct BottomOverlayView: View {
     }
 
     private var modeColor: Color {
-        self.contentState.mode.notchColor
+        LocalSpeechThemeAdapter.overlayAccentColor(for: self.contentState.mode, settings: self.settings)
     }
 
     private var modeLabel: String {

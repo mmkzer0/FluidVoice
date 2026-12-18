@@ -100,6 +100,32 @@ enum LocalSpeechThemeAdapter {
     static func snapshotInstalledProfiles() -> Set<LocalSpeechProfile> {
         Set(LocalSpeechProfile.allCases.filter { $0.isInstalled })
     }
+
+    /// Resolves the waveform / mode accent color for the live dictation overlay.
+    /// Falls back to upstream `OverlayMode.notchColor` when MiniTheme overlay styling is disabled.
+    @MainActor
+    static func overlayAccentColor(for mode: OverlayMode, settings: SettingsStore) -> Color {
+        guard settings.localSpeechThemedOverlay else {
+            return mode.notchColor
+        }
+        let palette = self.currentTheme(from: settings).palette
+        switch mode {
+        case .dictation:
+            return palette.accent.color
+        case .edit, .rewrite, .write:
+            return palette.accentSecondary.color
+        case .command:
+            return palette.accentHighlight.color
+        }
+    }
+}
+
+/// Shared navigation router for opening `LocalSpeechSettingsView` directly on a specific tab
+/// (e.g. clicking the Push-to-talk keycap in the menu bar popover jumps to `Input & Access`).
+@MainActor
+final class LocalSpeechSettingsRouter: ObservableObject {
+    static let shared = LocalSpeechSettingsRouter()
+    @Published var selectedTab: String = "profiles"
 }
 
 /// Observes only the low-frequency runtime status fields of `ASRService`.

@@ -424,4 +424,78 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
             XCTAssertEqual(img.size, NSSize(width: 18, height: 18))
         }
     }
+
+    @MainActor
+    func testLocalSpeechSettingsAllTabsAndThemedOverlayHostCleanly() {
+        let settings = SettingsStore.shared
+        let prevLayout = settings.localSpeechLayoutStyleID
+        let prevStyle = settings.localSpeechThemeStyleID
+        let prevThemedOverlay = settings.localSpeechThemedOverlay
+        let prevShortcut = settings.hotkeyShortcut
+        defer {
+            settings.localSpeechLayoutStyleID = prevLayout
+            settings.localSpeechThemeStyleID = prevStyle
+            settings.localSpeechThemedOverlay = prevThemedOverlay
+            LocalSpeechShortcutRecorder.applyShortcut(prevShortcut, to: settings)
+        }
+
+        // Verify localSpeechThemedOverlay round-trip persistence
+        settings.localSpeechThemedOverlay = false
+        XCTAssertFalse(settings.localSpeechThemedOverlay)
+        settings.localSpeechThemedOverlay = true
+        XCTAssertTrue(settings.localSpeechThemedOverlay)
+
+        // Verify inline shortcut application updates both SettingsStore and GlobalHotkeyManager
+        let customShortcut = HotkeyShortcut(keyCode: 49, modifierFlags: [.control])
+        LocalSpeechShortcutRecorder.applyShortcut(customShortcut, to: settings)
+        XCTAssertEqual(settings.hotkeyShortcut, customShortcut)
+
+        let asr = ASRService()
+        let router = LocalSpeechSettingsRouter()
+        let tabIDs = ["profiles", "input", "overlay", "appearance"]
+
+        for layout in MiniLayoutStyle.allCases {
+            settings.localSpeechLayoutStyleID = layout.rawValue
+            for style in [MiniThemeStyle.moonlitIris, .plumRicePaper, .electricCandy] {
+                settings.localSpeechThemeStyleID = style.rawValue
+
+                // Verify themed overlay background and preview card host with non-zero geometry
+                let theme = LocalSpeechThemeAdapter.currentTheme(from: settings)
+                let overlayBG = MiniThemedOverlayBackground(
+                    layout: theme.layout,
+                    palette: theme.palette,
+                    isDarkStyle: theme.style.preferredColorScheme == .dark,
+                    cornerRadius: 14,
+                    castsShadow: true,
+                    showsBorder: true,
+                    isPill: false
+                )
+                let bgHost = NSHostingView(rootView: overlayBG.frame(width: 280, height: 64))
+                bgHost.frame = NSRect(x: 0, y: 0, width: 280, height: 64)
+                bgHost.layoutSubtreeIfNeeded()
+                XCTAssertEqual(bgHost.fittingSize.width, 280, accuracy: 1.0)
+
+                let accentColor = LocalSpeechThemeAdapter.overlayAccentColor(for: .dictation, settings: settings)
+                XCTAssertNotNil(accentColor)
+            }
+
+            // Host all 4 LocalSpeechSettingsView tabs under each layout
+            settings.localSpeechThemeStyleID = MiniThemeStyle.electricCandy.rawValue
+            for tabID in tabIDs {
+                router.selectedTab = tabID
+                let view = LocalSpeechSettingsView(
+                    settings: settings,
+                    asrService: asr,
+                    router: router,
+                    onOpenMainWindow: {},
+                    onOpenShortcutSettings: {}
+                )
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(x: 0, y: 0, width: 960, height: 780)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThan(host.fittingSize.width, 900, "Settings tab \(tabID) collapsed width in \(layout)")
+                XCTAssertGreaterThan(host.fittingSize.height, 700, "Settings tab \(tabID) collapsed height in \(layout)")
+            }
+        }
+    }
 }

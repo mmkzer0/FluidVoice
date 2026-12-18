@@ -6520,6 +6520,7 @@ private extension SettingsStore {
         static let localSpeechLayoutStyleID = "LocalSpeechLayoutStyleID"
         static let localSpeechThemeStyleID = "LocalSpeechThemeStyleID"
         static let localSpeechMinimalMode = "LocalSpeechMinimalMode"
+        static let localSpeechThemedOverlay = "LocalSpeechThemedOverlay"
         static let selectedAppleSpeechLocaleIdentifier = "SelectedAppleSpeechLocaleIdentifier"
         static let externalCoreMLArtifactsDirectories = "ExternalCoreMLArtifactsDirectories"
 
@@ -7109,6 +7110,21 @@ extension SettingsStore {
         set {
             objectWillChange.send()
             self.defaults.set(newValue, forKey: Keys.localSpeechMinimalMode)
+        }
+    }
+
+    /// Styles the live recording overlay and waveform accent with the active MiniTheme layout and palette.
+    var localSpeechThemedOverlay: Bool {
+        get {
+            if self.defaults.object(forKey: Keys.localSpeechThemedOverlay) == nil {
+                return true
+            }
+            return self.defaults.bool(forKey: Keys.localSpeechThemedOverlay)
+        }
+        set {
+            guard newValue != self.localSpeechThemedOverlay else { return }
+            objectWillChange.send()
+            self.defaults.set(newValue, forKey: Keys.localSpeechThemedOverlay)
         }
     }
 

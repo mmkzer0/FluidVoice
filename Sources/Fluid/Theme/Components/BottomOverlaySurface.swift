@@ -1,3 +1,4 @@
+import MiniTheme
 import SwiftUI
 
 /// Visual-only styling for the bottom overlay and its attached menus.
@@ -123,6 +124,7 @@ private struct BottomOverlaySurfaceModifier: ViewModifier {
     let castsShadow: Bool
     let showsBorder: Bool
 
+    @ObservedObject private var settings = SettingsStore.shared
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -131,6 +133,27 @@ private struct BottomOverlaySurfaceModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        if self.settings.localSpeechThemedOverlay {
+            let miniTheme = LocalSpeechThemeAdapter.currentTheme(from: self.settings)
+            content
+                .background {
+                    MiniThemedOverlayBackground(
+                        layout: miniTheme.layout,
+                        palette: miniTheme.palette,
+                        isDarkStyle: miniTheme.style.preferredColorScheme == .dark,
+                        cornerRadius: self.cornerRadius,
+                        castsShadow: self.castsShadow,
+                        showsBorder: self.showsBorder,
+                        isPill: self.castsShadow && self.cornerRadius >= 14
+                    )
+                    .equatable()
+                }
+        } else {
+            self.upstreamBody(content: content)
+        }
+    }
+
+    private func upstreamBody(content: Content) -> some View {
         content
             .background {
                 self.materialSurface

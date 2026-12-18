@@ -233,7 +233,7 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
             let needsPermissions = AVCaptureDevice.authorizationStatus(for: .audio) != .authorized || !AXIsProcessTrusted()
             if needsPermissions {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                    self?.openLocalSpeechSettingsWindow()
+                    self?.openLocalSpeechSettingsWindow(initialTab: "input")
                 }
             }
         }
@@ -951,7 +951,7 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
                 },
                 onOpenShortcutSettings: { [weak self] in
                     self?.localSpeechPopover?.performClose(nil)
-                    self?.openPreferences()
+                    self?.openLocalSpeechSettingsWindow(initialTab: "input")
                 },
                 onOpenClassicMenu: { [weak self] in
                     self?.localSpeechPopover?.performClose(nil)
@@ -1689,7 +1689,10 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
     }
 
     /// Present the dedicated Local Speech settings window, reusing the existing one when open.
-    func openLocalSpeechSettingsWindow() {
+    func openLocalSpeechSettingsWindow(initialTab: String? = nil) {
+        if let initialTab {
+            LocalSpeechSettingsRouter.shared.selectedTab = initialTab
+        }
         if let existing = self.localSpeechSettingsWindow {
             self.bringToFront(existing)
             NSApp.activate(ignoringOtherApps: true)
@@ -1703,11 +1706,12 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
         let rootView = LocalSpeechSettingsView(
             settings: SettingsStore.shared,
             asrService: asrService,
+            router: LocalSpeechSettingsRouter.shared,
             onOpenMainWindow: { [weak self] in
                 self?.openMainWindow()
             },
-            onOpenShortcutSettings: { [weak self] in
-                self?.openPreferences()
+            onOpenShortcutSettings: {
+                LocalSpeechSettingsRouter.shared.selectedTab = "input"
             }
         )
         let window = NSWindow(
