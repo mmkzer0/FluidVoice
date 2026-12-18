@@ -34,6 +34,8 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
 
     private var statusItem: NSStatusItem?
     private var menu: NSMenu?
+    private var localSpeechPopover: NSPopover?
+    private var lastRenderedMenuBarActivity: MeetingMenuActivity?
     private var isSetup: Bool = false
     private var hostedWindow: NSWindow?
 
@@ -876,50 +878,117 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
         // Set initial icon
         self.updateMenuBarIcon()
 
-        // Create menu
+        // Create menu (accessible via right-click or popover footer)
         self.menu = NSMenu()
         self.menu?.autoenablesItems = false
         self.menu?.delegate = self
-        statusItem.menu = self.menu
+
+        // Left-click toggles the compact Local Speech popover; right-click opens the full menu.
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(self.handleStatusItemClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
 
         self.updateMenu()
     }
 
-    private func updateMenuBarIcon() {
-        guard let statusItem = statusItem, statusItem.button?.image == nil else { return }
+    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+            || (event?.modifierFlags.contains(.control) == true)
+            || (event?.modifierFlags.contains(.option) == true)
+        if isRightClick {
+            self.localSpeechPopover?.performClose(nil)
+            self.showClassicMenu()
+        } else {
+            self.toggleLocalSpeechPopover(relativeTo: sender)
+        }
+    }
 
-        // The template icon is identical in every state. Assigning a fresh
-        // NSImage on each recording change forced a status item redraw plus a
-        // WindowServer fence (about 200 ms measured) on every start and stop.
-        if let image = NSImage(named: "MenuBarIcon") {
-            switch self.meetingMenuPresentation.activity {
-            case .recording, .stopping:
-                statusItem.button?.image = self.menuBarActivityImage(baseImage: image, activity: .recording)
-                statusItem.button?.setAccessibilityLabel(
-                    self.meetingMenuPresentation.activity == .stopping
-                        ? "FluidVoice, stopping meeting recording"
-                        : "FluidVoice, meeting recording"
-                )
-            case .preparing, .processing:
-                statusItem.button?.image = self.menuBarActivityImage(baseImage: image, activity: .processing)
-                statusItem.button?.setAccessibilityLabel(
-                    self.meetingMenuPresentation.activity == .preparing
-                        ? "FluidVoice, starting meeting recording"
-                        : "FluidVoice, transcribing meeting"
-                )
-            case .interrupted, .failed:
-                statusItem.button?.image = self.menuBarActivityImage(baseImage: image, activity: .interrupted)
-                let status = self.meetingMenuPresentation.attentionStatus ?? "Meeting needs attention"
-                statusItem.button?.setAccessibilityLabel("FluidVoice, \(status.lowercased())")
-            case .inactive:
-                image.isTemplate = true
-                statusItem.button?.image = image
-                statusItem.button?.setAccessibilityLabel("FluidVoice")
-            case .completed:
-                image.isTemplate = true
-                statusItem.button?.image = image
-                statusItem.button?.setAccessibilityLabel("FluidVoice, meeting transcription complete")
-            }
+    private func showClassicMenu() {
+        guard let statusItem = self.statusItem, let menu = self.menu else { return }
+        self.updateMenu()
+        statusItem.popUpMenu(menu)
+    }
+
+    private func toggleLocalSpeechPopover(relativeTo button: NSStatusBarButton) {
+        if let popover = self.localSpeechPopover, popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        guard let asrService = self.asrService else {
+            self.showClassicMenu()
+            return
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = NSHostingController(
+            rootView: LocalSpeechMenuBarPopoverView(
+                settings: SettingsStore.shared,
+                asrService: asrService,
+                onOpenSettings: { [weak self] in
+                    self?.localSpeechPopover?.performClose(nil)
+                    self?.openMainWindow()
+                },
+                onOpenShortcutSettings: { [weak self] in
+                    self?.localSpeechPopover?.performClose(nil)
+                    self?.openPreferences()
+                },
+                onOpenClassicMenu: { [weak self] in
+                    self?.localSpeechPopover?.performClose(nil)
+                    DispatchQueue.main.async {
+                        self?.showClassicMenu()
+                    }
+                },
+                onQuit: {
+                    NSApp.terminate(nil)
+                }
+            )
+        )
+        self.localSpeechPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    private func updateMenuBarIcon() {
+        guard let statusItem = self.statusItem else { return }
+        let activity = self.meetingMenuPresentation.activity
+        if statusItem.button?.image != nil, self.lastRenderedMenuBarActivity == activity {
+            return
+        }
+        self.lastRenderedMenuBarActivity = activity
+
+        let image = LocalSpeechMenuBarIcon.waveformTemplateImage()
+        switch activity {
+        case .recording, .stopping:
+            statusItem.button?.image = self.menuBarActivityImage(baseImage: image, activity: .recording)
+            statusItem.button?.setAccessibilityLabel(
+                activity == .stopping
+                    ? "Local Speech, stopping meeting recording"
+                    : "Local Speech, meeting recording"
+            )
+        case .preparing, .processing:
+            statusItem.button?.image = self.menuBarActivityImage(baseImage: image, activity: .processing)
+            statusItem.button?.setAccessibilityLabel(
+                activity == .preparing
+                    ? "Local Speech, starting meeting recording"
+                    : "Local Speech, transcribing meeting"
+            )
+        case .interrupted, .failed:
+            statusItem.button?.image = self.menuBarActivityImage(baseImage: image, activity: .interrupted)
+            let status = self.meetingMenuPresentation.attentionStatus ?? "Meeting needs attention"
+            statusItem.button?.setAccessibilityLabel("Local Speech, \(status.lowercased())")
+        case .inactive:
+            image.isTemplate = true
+            statusItem.button?.image = image
+            statusItem.button?.setAccessibilityLabel("Local Speech")
+        case .completed:
+            image.isTemplate = true
+            statusItem.button?.image = image
+            statusItem.button?.setAccessibilityLabel("Local Speech, meeting transcription complete")
         }
     }
 

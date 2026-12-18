@@ -229,4 +229,25 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
         XCTAssertTrue(normalized.contains("quick brown fox"), "Unexpected transcript: \(text)")
         XCTAssertTrue(normalized.contains("lazy dog"), "Unexpected transcript: \(text)")
     }
+
+    func testLocalSpeechProfilesRoundTripAndMenuBarIconIsTemplate() {
+        let settings = SettingsStore.shared
+        let originalModel = settings.selectedSpeechModel
+        let originalFastIDs = settings.cohereV2FastModeModelIDs
+        let originalQuant = settings.selectedCohereV2MetalQuantization
+        defer {
+            settings.selectedSpeechModel = originalModel
+            settings.cohereV2FastModeModelIDs = originalFastIDs
+            settings.selectedCohereV2MetalQuantization = originalQuant
+        }
+
+        for profile in LocalSpeechProfile.allCases {
+            profile.apply(to: settings)
+            XCTAssertEqual(LocalSpeechProfile.current(from: settings), profile, "Profile \(profile) did not round-trip")
+        }
+
+        let icon = LocalSpeechMenuBarIcon.waveformTemplateImage()
+        XCTAssertTrue(icon.isTemplate)
+        XCTAssertEqual(icon.size, NSSize(width: 18, height: 18))
+    }
 }
