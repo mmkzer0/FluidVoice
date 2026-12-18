@@ -49,6 +49,9 @@ nonisolated enum CohereV2SpeechModelCatalog {
         let minimumStreamingPreviewSeconds: Double
         var engine: Engine = .coreML
         var metalArchive: MetalArchive?
+        /// Optional manifest check (`metal.encoder_weights`) used by local-only quantization variants
+        /// so a Q4B16 bundle cannot accidentally validate as a Q8/Q8 bundle.
+        var expectedMetalEncoderWeights: String? = nil
 
         static let metalStreamingPreviewIntervalSeconds: Double = 0.45
         static let metalMinimumStreamingPreviewSeconds: Double = 0.55
@@ -85,6 +88,45 @@ nonisolated enum CohereV2SpeechModelCatalog {
                 engine: .metal,
                 metalArchive: nil
             )
+        }
+
+        /// Local-only Q8/Q8 Metal descriptor for 2B, kept separate from the pinned upstream Q4B16 archive.
+        var localMetalQ8: Descriptor? {
+            guard self.engine == .coreML, self.variant == .standard else { return nil }
+            return Descriptor(
+                modelID: self.modelID,
+                variant: self.variant,
+                folderName: "cohere-asr-v2-2b-metal-q8",
+                expectedDownloadBytes: 0,
+                archiveURL: nil,
+                archiveSHA256: nil,
+                manifestSHA256: nil,
+                displayName: self.displayName,
+                humanReadableName: self.humanReadableName,
+                languageSupport: self.languageSupport,
+                downloadSize: "~2.3 GB",
+                cardDescription: self.cardDescription,
+                requiredMemoryGB: self.requiredMemoryGB,
+                speedRating: self.speedRating,
+                accuracyRating: self.accuracyRating,
+                speedPercent: self.speedPercent,
+                accuracyPercent: self.accuracyPercent,
+                streamingPreviewIntervalSeconds: Self.metalStreamingPreviewIntervalSeconds,
+                minimumStreamingPreviewSeconds: Self.metalMinimumStreamingPreviewSeconds,
+                engine: .metal,
+                metalArchive: nil,
+                expectedMetalEncoderWeights: "q8"
+            )
+        }
+
+        /// Resolves the Metal descriptor for the requested quantization. Nano Metal is already Q8.
+        func metalDescriptor(for quantization: SettingsStore.CohereV2MetalQuantization) -> Descriptor? {
+            switch quantization {
+            case .q4b16:
+                return self.metal
+            case .q8:
+                return self.localMetalQ8 ?? self.metal
+            }
         }
 
         var hasPinnedArchive: Bool {
@@ -130,6 +172,11 @@ nonisolated enum CohereV2SpeechModelCatalog {
                   manifest.size == self.variant.rawValue,
                   manifest.isMetal == (self.engine == .metal)
             else {
+                return false
+            }
+            if let expectedWeights = self.expectedMetalEncoderWeights,
+               manifest.metal?.encoderWeights != expectedWeights
+            {
                 return false
             }
             let requiredFiles = self.engine == .metal ? manifest.metalRequiredFiles : manifest.requiredFiles
@@ -225,8 +272,14 @@ nonisolated enum CohereV2SpeechModelCatalog {
             enum CodingKeys: String, CodingKey { case ctcVocab = "ctc_vocab" }
         }
 
+        struct MetalInfo: Decodable {
+            let encoderWeights: String?
+            enum CodingKeys: String, CodingKey { case encoderWeights = "encoder_weights" }
+        }
+
         let size: String
         let engine: String?
+        let metal: MetalInfo?
         let files: Files
         let mel: Mel
         let timing: Timing

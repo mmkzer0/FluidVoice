@@ -582,6 +582,24 @@ extension VoiceEngineSettingsView {
                     }
                 } label: { Label(self.settings.selectedCohereV2TranscriptMode.displayName, systemImage: "text.quote") }
                     .fluidDropdownStyle()
+
+                if model == .cohereV2, CohereV2SpeechModelCatalog.fastModeIsSupported {
+                    Menu {
+                        ForEach(SettingsStore.CohereV2MetalQuantization.allCases) { quant in
+                            Button {
+                                self.viewModel.selectCohereV2MetalQuantization(quant)
+                            } label: {
+                                HStack {
+                                    Text(quant.displayName)
+                                    if quant == self.settings.selectedCohereV2MetalQuantization {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: { Label(self.settings.selectedCohereV2MetalQuantization.displayName, systemImage: "cpu") }
+                        .fluidDropdownStyle()
+                }
             }
         } else if model == .nemotronOffline || model == .nemotronStreaming || model == .nemotronStreaming320 {
             self.nemotronLanguagePickerButton

@@ -268,6 +268,14 @@ final class VoiceEngineSettingsViewModel: ObservableObject {
         if reload { self.prepareSelectedSpeechModel() }
     }
 
+    func selectCohereV2MetalQuantization(_ quantization: SettingsStore.CohereV2MetalQuantization) {
+        guard quantization != self.settings.selectedCohereV2MetalQuantization else { return }
+        self.settings.selectedCohereV2MetalQuantization = quantization
+        if self.settings.selectedSpeechModel == .cohereV2, !self.areSpeechModelActionsBlocked {
+            self.prepareSelectedSpeechModel()
+        }
+    }
+
     private func saveFastMode(_ enabled: Bool, for model: SettingsStore.SpeechModel) {
         self.settings.setCohereV2FastMode(enabled, for: model, defaultIDs: Set(
             SettingsStore.SpeechModel.allCases.filter { self.installations.usesFastMode(for: $0) }.map(\.id)

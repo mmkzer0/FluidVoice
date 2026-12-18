@@ -3864,6 +3864,7 @@ final class SettingsStore: ObservableObject {
             selectedCohereLanguage: self.selectedCohereLanguage,
             selectedCohereV2Language: self.selectedCohereV2Language,
             selectedCohereV2TranscriptMode: self.selectedCohereV2TranscriptMode,
+            selectedCohereV2MetalQuantization: self.selectedCohereV2MetalQuantization,
             cohereV2FastModeAutomatic: fastModeIDs == nil ? true : nil,
             cohereV2FastModeModelIDs: fastModeIDs?.sorted(),
             selectedNemotronLanguage: self.selectedNemotronLanguage,
@@ -4020,6 +4021,9 @@ final class SettingsStore: ObservableObject {
         }
         if let selectedCohereV2TranscriptMode = payload.selectedCohereV2TranscriptMode {
             self.selectedCohereV2TranscriptMode = selectedCohereV2TranscriptMode
+        }
+        if let selectedCohereV2MetalQuantization = payload.selectedCohereV2MetalQuantization {
+            self.selectedCohereV2MetalQuantization = selectedCohereV2MetalQuantization
         }
         if let fastModeModelIDs = payload.cohereV2FastModeModelIDs {
             self.cohereV2FastModeModelIDs = Set(fastModeModelIDs)
@@ -6450,6 +6454,7 @@ private extension SettingsStore {
         static let selectedCohereLanguage = "SelectedCohereLanguage"
         static let selectedCohereV2Language = "SelectedCohereV2Language"
         static let selectedCohereV2TranscriptMode = "SelectedCohereV2TranscriptMode"
+        static let selectedCohereV2MetalQuantization = "SelectedCohereV2MetalQuantization"
         static let cohereV2FastModeModelIDs = "CohereV2FastModeModelIDs"
         static let selectedNemotronLanguage = "SelectedNemotronLanguage"
         static let selectedAppleSpeechLocaleIdentifier = "SelectedAppleSpeechLocaleIdentifier"
@@ -6908,6 +6913,21 @@ extension SettingsStore {
         set {
             objectWillChange.send()
             self.defaults.set(newValue.rawValue, forKey: Keys.selectedCohereV2TranscriptMode)
+        }
+    }
+
+    var selectedCohereV2MetalQuantization: CohereV2MetalQuantization {
+        get {
+            if let rawValue = self.defaults.string(forKey: Keys.selectedCohereV2MetalQuantization),
+               let quantization = CohereV2MetalQuantization(rawValue: rawValue)
+            {
+                return quantization
+            }
+            return .q4b16
+        }
+        set {
+            objectWillChange.send()
+            self.defaults.set(newValue.rawValue, forKey: Keys.selectedCohereV2MetalQuantization)
         }
     }
 

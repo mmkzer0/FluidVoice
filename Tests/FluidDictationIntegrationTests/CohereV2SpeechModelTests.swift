@@ -447,7 +447,85 @@ final class CohereV2SpeechModelTests: XCTestCase {
     }
     #endif
 
-    private func installCohereV2Fixture(size: String, at directory: URL, metal: Bool = false) throws {
+    func testCohereV2MetalQuantizationDefaultsToQ4B16PersistsIndependentlyAndRoundTripsBackup() throws {
+        let settings = SettingsStore.shared
+        let previousModel = settings.selectedSpeechModel
+        let previousMode = settings.selectedCohereV2TranscriptMode
+        let previousQuant = settings.selectedCohereV2MetalQuantization
+        defer {
+            settings.selectedSpeechModel = previousModel
+            settings.selectedCohereV2TranscriptMode = previousMode
+            settings.selectedCohereV2MetalQuantization = previousQuant
+        }
+
+        UserDefaults.standard.removeObject(forKey: "SelectedCohereV2MetalQuantization")
+        XCTAssertEqual(settings.selectedCohereV2MetalQuantization, .q4b16)
+
+        settings.selectedSpeechModel = .cohereV2
+        settings.selectedCohereV2TranscriptMode = .clean
+        settings.selectedCohereV2MetalQuantization = .q8
+        XCTAssertEqual(settings.selectedCohereV2MetalQuantization, .q8)
+        XCTAssertEqual(settings.selectedCohereV2TranscriptMode, .clean)
+        XCTAssertEqual(settings.selectedSpeechModel, .cohereV2)
+
+        let encoded = try JSONEncoder().encode(settings.makeBackupPayload())
+        settings.selectedCohereV2MetalQuantization = .q4b16
+        try settings.restore(from: JSONDecoder().decode(SettingsBackupPayload.self, from: encoded))
+        XCTAssertEqual(settings.selectedCohereV2MetalQuantization, .q8)
+
+        var legacyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyJSON.removeValue(forKey: "selectedCohereV2MetalQuantization")
+        settings.selectedCohereV2MetalQuantization = .q8
+        try settings.restore(
+            from: JSONDecoder().decode(
+                SettingsBackupPayload.self,
+                from: JSONSerialization.data(withJSONObject: legacyJSON)
+            )
+        )
+        XCTAssertEqual(settings.selectedCohereV2MetalQuantization, .q8)
+    }
+
+    func testCohereV2LocalMetalQ8DescriptorValidatesEncoderWeightsAndKeepsUpstreamDefaultIntact() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("CohereV2Q8-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let standard = CohereV2SpeechModelCatalog.standard
+        let defaultMetal = try XCTUnwrap(standard.metalDescriptor(for: .q4b16))
+        XCTAssertEqual(defaultMetal.folderName, "cohere-asr-v2-2b-metal-q4b16")
+        XCTAssertTrue(defaultMetal.hasPinnedArchive)
+
+        let localQ8 = try XCTUnwrap(standard.metalDescriptor(for: .q8))
+        XCTAssertEqual(localQ8.folderName, "cohere-asr-v2-2b-metal-q8")
+        XCTAssertFalse(localQ8.hasPinnedArchive)
+        XCTAssertEqual(localQ8.engine, .metal)
+
+        // Nano Metal is already Q8, so both quantization choices resolve to the upstream Nano Metal archive.
+        let nano = CohereV2SpeechModelCatalog.nano
+        XCTAssertEqual(nano.metalDescriptor(for: .q8)?.folderName, "cohere-asr-v2-nano-metal-q8")
+
+        let q8Dir = localQ8.cacheDirectory(in: root)
+        try self.installCohereV2Fixture(size: "2b", at: q8Dir, metal: true, encoderWeights: "q4b16")
+        XCTAssertFalse(localQ8.artifactsAreComplete(at: q8Dir), "Q4B16 manifest must never validate as a Q8/Q8 bundle")
+
+        try self.installCohereV2Fixture(size: "2b", at: q8Dir, metal: true, encoderWeights: "q8")
+        XCTAssertTrue(localQ8.artifactsAreComplete(at: q8Dir))
+
+        #if arch(arm64)
+        let provider = CohereV2Provider(
+            model: .cohereV2,
+            modelsDirectory: root,
+            metalQuantizationProvider: { .q8 }
+        )
+        XCTAssertTrue(provider.modelsExistOnDisk())
+        #endif
+    }
+
+    private func installCohereV2Fixture(
+        size: String,
+        at directory: URL,
+        metal: Bool = false,
+        encoderWeights: String? = nil
+    ) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let manifest: [String: Any] = [
             "size": size,
@@ -462,7 +540,12 @@ final class CohereV2SpeechModelTests: XCTestCase {
             "tokenizer": "tokenizer.json",
         ]
         var written = manifest
-        if metal { written["engine"] = "metal" }
+        if metal {
+            written["engine"] = "metal"
+            if let encoderWeights {
+                written["metal"] = ["encoder_weights": encoderWeights]
+            }
+        }
         try JSONSerialization.data(withJSONObject: written).write(to: directory.appendingPathComponent("cohere_v2.json"))
         for file in ["mel_filters.bin", "ctc_vocab.json", "tokenizer.json", "tokenizer_config.json"] {
             try Data("fixture".utf8).write(to: directory.appendingPathComponent(file))

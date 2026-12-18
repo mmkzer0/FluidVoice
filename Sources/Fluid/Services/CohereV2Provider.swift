@@ -41,6 +41,9 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     }
 
     var activeDescriptor: CohereV2SpeechModelCatalog.Descriptor {
+        if let loaded = self.loadedDescriptorSnapshot() {
+            return loaded
+        }
         if self.isLoadedEngineMetal(), let metal = self.descriptor.metal {
             return metal
         }
@@ -59,11 +62,13 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
     private let modelsDirectoryOverride: URL?
     private let languageProvider: () -> SettingsStore.CohereV2Language
     private let transcriptModeProvider: () -> SettingsStore.CohereV2TranscriptMode
+    private let metalQuantizationProvider: () -> SettingsStore.CohereV2MetalQuantization
     private let fastModeProvider: () -> Bool?
     private let fastModeSetup: CohereV2SpeechModelCatalog.FastModeSetup?
     private let streamStateLock = NSLock()
     private var manager: CohereV2AsrManager?
     private var loadedEngineIsMetal: Bool = false
+    private var loadedDescriptor: CohereV2SpeechModelCatalog.Descriptor?
     private var activeStreamSampleCount: Int = 0
     private var activeStreamLanguage: String?
     private var activeStreamTranscriptMode: SettingsStore.CohereV2TranscriptMode?
@@ -74,6 +79,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         modelsDirectory: URL? = nil,
         languageProvider: @escaping () -> SettingsStore.CohereV2Language = { SettingsStore.shared.selectedCohereV2Language },
         transcriptModeProvider: @escaping () -> SettingsStore.CohereV2TranscriptMode = { SettingsStore.shared.selectedCohereV2TranscriptMode },
+        metalQuantizationProvider: @escaping () -> SettingsStore.CohereV2MetalQuantization = { SettingsStore.shared.selectedCohereV2MetalQuantization },
         fastModeProvider: (() -> Bool?)? = nil,
         fastModeSetup: CohereV2SpeechModelCatalog.FastModeSetup? = nil
     ) {
@@ -83,6 +89,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         self.modelsDirectoryOverride = modelsDirectory
         self.languageProvider = languageProvider
         self.transcriptModeProvider = transcriptModeProvider
+        self.metalQuantizationProvider = metalQuantizationProvider
         self.fastModeSetup = fastModeSetup
         self.fastModeProvider = fastModeProvider ?? { SettingsStore.shared.cohereV2FastModePreference(for: model) }
     }
@@ -99,33 +106,69 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         // An explicit activation must prove Metal works before saving the user's choice.
         // A normal dictation can still fall back to Core ML.
         if let setup = self.fastModeSetup {
-            guard let metal = self.descriptor.metal, CohereV2SpeechModelCatalog.fastModeIsSupported else {
+            guard let metal = self.preferredMetalDescriptor(in: modelsRoot), CohereV2SpeechModelCatalog.fastModeIsSupported else {
                 throw Self.makeError("Fast mode isn’t available on this Mac.")
             }
             let directory = try await self.ensureFiles(metal, in: modelsRoot, relay: relay, allowDownload: setup == .download)
-            try await self.load(from: directory, engine: .metal, relay: relay)
+            try await self.load(from: directory, descriptor: metal, engine: .metal, relay: relay)
             return
         }
 
         // Load the chosen engine first. A working Fast mode install needs no second download.
-        if let metal = self.descriptor.metal, CohereV2SpeechModelCatalog.fastModeIsSupported,
-           await self.descriptor.prefersFastMode(in: modelsRoot, saved: self.fastModeProvider())
+        if let metal = self.preferredMetalDescriptor(in: modelsRoot), CohereV2SpeechModelCatalog.fastModeIsSupported,
+           await self.prefersFastMode(metal: metal, in: modelsRoot, saved: self.fastModeProvider())
         {
             try Task.checkCancellation()
             do {
                 let metalDirectory = try await self.ensureFiles(metal, in: modelsRoot, relay: relay)
-                try await self.load(from: metalDirectory, engine: .metal, relay: relay)
+                try await self.load(from: metalDirectory, descriptor: metal, engine: .metal, relay: relay)
                 return
             } catch {
                 if error is CancellationError || Task.isCancelled { throw error }
                 DebugLogger.shared.error(
-                    "CohereV2Provider: Fast mode could not start for \(self.descriptor.modelID), using Core ML: \(error.localizedDescription)",
+                    "CohereV2Provider: Fast mode could not start for \(self.descriptor.modelID) (\(metal.folderName)), using Core ML: \(error.localizedDescription)",
                     source: "CohereV2Provider"
                 )
             }
         }
         let coreMLDirectory = try await self.ensureFiles(self.descriptor, in: modelsRoot, relay: relay)
-        try await self.load(from: coreMLDirectory, engine: .coreML(nil), relay: relay)
+        try await self.load(from: coreMLDirectory, descriptor: self.descriptor, engine: .coreML(nil), relay: relay)
+    }
+
+    /// Resolves the requested Metal bundle. If local Q8/Q8 is selected for 2B but not yet exported on disk,
+    /// fall back cleanly to the pinned default Q4B16/Q8 Metal descriptor.
+    private func preferredMetalDescriptor(in modelsRoot: URL) -> CohereV2SpeechModelCatalog.Descriptor? {
+        let requested = self.metalQuantizationProvider()
+        guard let candidate = self.descriptor.metalDescriptor(for: requested) else { return nil }
+        if candidate.hasPinnedArchive || candidate.artifactsAreComplete(at: candidate.cacheDirectory(in: modelsRoot)) {
+            return candidate
+        }
+        if let fallback = self.descriptor.metal, fallback.folderName != candidate.folderName {
+            DebugLogger.shared.info(
+                "CohereV2Provider: requested Metal bundle '\(candidate.folderName)' not installed; falling back to '\(fallback.folderName)'",
+                source: "CohereV2Provider"
+            )
+            return fallback
+        }
+        return candidate
+    }
+
+    private func prefersFastMode(
+        metal: CohereV2SpeechModelCatalog.Descriptor,
+        in modelsRoot: URL,
+        saved: Bool?
+    ) async -> Bool {
+        guard saved != false else { return false }
+        let installed = metal.artifactsAreComplete(at: metal.cacheDirectory(in: modelsRoot))
+        if installed {
+            return self.descriptor.prefersFastMode(
+                saved: saved,
+                supported: true,
+                metalInstalled: true,
+                coreMLInstalled: saved == nil && self.descriptor.artifactsAreComplete(at: self.descriptor.cacheDirectory(in: modelsRoot))
+            )
+        }
+        return await self.descriptor.prefersFastMode(in: modelsRoot, saved: saved)
     }
 
     /// The descriptor's folder, downloading its pinned archive when the files are not there yet.
@@ -150,7 +193,12 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         return directory
     }
 
-    private func load(from directory: URL, engine: CohereV2Engine, relay: ModelPreparationProgressRelay) async throws {
+    private func load(
+        from directory: URL,
+        descriptor: CohereV2SpeechModelCatalog.Descriptor,
+        engine: CohereV2Engine,
+        relay: ModelPreparationProgressRelay
+    ) async throws {
         let manager = CohereV2AsrManager()
         relay.report(.loading)
         let startedAt = Date()
@@ -162,16 +210,15 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         try Task.checkCancellation()
 
         self.manager = manager
-        if case .metal = engine {
-            self.setLoadedEngineIsMetal(true)
-        } else {
-            self.setLoadedEngineIsMetal(false)
-        }
+        self.setLoadedDescriptor(descriptor, isMetal: {
+            if case .metal = engine { return true }
+            return false
+        }())
         self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
         self.lastStreamPartialText = ""
         self.isReady = true
         DebugLogger.shared.info(
-            "CohereV2Provider: ready for \(self.descriptor.modelID) on \(engine) in \(String(format: "%.2f", Date().timeIntervalSince(startedAt)))s",
+            "CohereV2Provider: ready for \(self.descriptor.modelID) (\(descriptor.folderName)) on \(engine) in \(String(format: "%.2f", Date().timeIntervalSince(startedAt)))s",
             source: "CohereV2Provider"
         )
     }
@@ -385,12 +432,20 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
 
     func modelsExistOnDisk() -> Bool {
         guard let root = self.modelsRootDirectory() else { return false }
-        return self.descriptor.isInstalled(in: root, fastMode: self.fastModeProvider() != false && CohereV2SpeechModelCatalog.fastModeIsSupported)
+        let fastMode = self.fastModeProvider() != false && CohereV2SpeechModelCatalog.fastModeIsSupported
+        if fastMode,
+           let localQ8 = self.descriptor.localMetalQ8,
+           self.metalQuantizationProvider() == .q8,
+           localQ8.artifactsAreComplete(at: localQ8.cacheDirectory(in: root))
+        {
+            return true
+        }
+        return self.descriptor.isInstalled(in: root, fastMode: fastMode)
     }
 
     func clearCache() async throws {
         self.isReady = false
-        self.setLoadedEngineIsMetal(false)
+        self.setLoadedDescriptor(nil, isMetal: false)
         self.setActiveStreamState(sampleCount: 0, language: nil, transcriptMode: nil)
         self.lastStreamPartialText = ""
         if let manager = self.manager {
@@ -399,7 +454,7 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         }
         self.manager = nil
         guard let modelsRoot = self.modelsRootDirectory() else { return }
-        // Removing the model removes its Fast mode files too.
+        // Remove upstream-managed downloads (Core ML + pinned Fast mode); preserve locally exported Q8/Q8 bundles.
         let directories = [self.descriptor, self.descriptor.metal].compactMap { $0?.cacheDirectory(in: modelsRoot) }
         try await Task.detached(priority: .userInitiated) {
             for directory in directories where FileManager.default.fileExists(atPath: directory.path) {
@@ -446,8 +501,15 @@ final class CohereV2Provider: TranscriptionProvider, IncrementalStreamingPreview
         return self.loadedEngineIsMetal
     }
 
-    private func setLoadedEngineIsMetal(_ isMetal: Bool) {
+    private func loadedDescriptorSnapshot() -> CohereV2SpeechModelCatalog.Descriptor? {
         self.streamStateLock.lock()
+        defer { self.streamStateLock.unlock() }
+        return self.loadedDescriptor
+    }
+
+    private func setLoadedDescriptor(_ descriptor: CohereV2SpeechModelCatalog.Descriptor?, isMetal: Bool) {
+        self.streamStateLock.lock()
+        self.loadedDescriptor = descriptor
         self.loadedEngineIsMetal = isMetal
         self.streamStateLock.unlock()
     }
@@ -528,6 +590,7 @@ final class CohereV2Provider: TranscriptionProvider {
         modelsDirectory: URL? = nil,
         languageProvider: @escaping () -> SettingsStore.CohereV2Language = { SettingsStore.shared.selectedCohereV2Language },
         transcriptModeProvider: @escaping () -> SettingsStore.CohereV2TranscriptMode = { SettingsStore.shared.selectedCohereV2TranscriptMode },
+        metalQuantizationProvider: @escaping () -> SettingsStore.CohereV2MetalQuantization = { SettingsStore.shared.selectedCohereV2MetalQuantization },
         fastModeSetup _: CohereV2SpeechModelCatalog.FastModeSetup? = nil
     ) {
         self.name = model.cohereV2Descriptor?.displayName ?? "Cohere v2"
