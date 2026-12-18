@@ -1,0 +1,63 @@
+{
+  "models": {
+    "cohere-v2-metal-q4b16": {
+      "id": "cohere-v2-metal-q4b16",
+      "path": "/Users/lennartk/Library/Application Support/FluidAudio/Models/cohere-asr-v2-2b-metal-q4b16",
+      "url": "https://models.fluidvoice.com/cohere/v2/cohere-asr-v2-2b-metal-q4b16.tar",
+      "sha256": "88de6eb5c6004f30535e8c1b4d3e5c5f58e3b90d15d8a68c55a05f2e628580a6",
+      "expected_bytes": 1385134080,
+      "status": "downloaded"
+    },
+    "cohere-v2-nano-coreml": {
+      "id": "cohere-v2-nano-coreml",
+      "path": "/Users/lennartk/Library/Application Support/FluidAudio/Models/cohere-asr-v2-nano-coreml",
+      "url": "https://models.fluidvoice.com/cohere/v2/cohere-asr-v2-nano-coreml.tar",
+      "sha256": "035235ff44cb9bf84428615c3f1a836b62dd7458eff810bb499cce273963b8e3",
+      "expected_bytes": 402995200,
+      "status": "downloaded"
+    },
+    "cohere-v2-nano-metal-q8": {
+      "id": "cohere-v2-nano-metal-q8",
+      "path": "/Users/lennartk/Library/Application Support/FluidAudio/Models/cohere-asr-v2-nano-metal-q8",
+      "url": "https://models.fluidvoice.com/cohere/v2/cohere-asr-v2-nano-metal-q8.tar",
+      "sha256": "d1b5fa8941f964546e6600b53602c99cb72303552d14227cf9652d1ca0a25200",
+      "expected_bytes": 515668992,
+      "status": "downloaded"
+    },
+    "fluid-speech-pro-coreml": {
+      "id": "fluid-speech-pro-coreml",
+      "path": "/Users/lennartk/Library/Application Support/FluidAudio/Models/fluid-parakeet-pro-coreml",
+      "url": "https://models.fluidvoice.com/parakeet/fluid-pro/1.0.0/fluid-parakeet-pro-coreml.tar",
+      "sha256": "f7af24d8352757b088dd18d150dfbbd2adf37f1d5013ebb036674f507a794333",
+      "expected_bytes": 652482560,
+      "status": "downloaded"
+    },
+    "nemotron-3.5-streaming320-int8": {
+      "id": "nemotron-3.5-streaming320-int8",
+      "repo": "BarathwajAnandan/nemotron-3.5-asr-streaming320-int8-CoreML",
+      "revision": "d5fa1694dd2a257fdb7027557bccc6364b0c02ba",
+      "path": "/Users/lennartk/Library/Caches/nemotron-3.5-asr-streaming320-int8-CoreML",
+      "status": "downloaded"
+    },
+    "nemotron-unified-0.6b-coreml": {
+      "id": "nemotron-unified-0.6b-coreml",
+      "repo": "FluidInference/nemotron-labs-unified-asr-0.6b-coreml",
+      "revision": "bd13ddde81d3134719c520845346b3252daf3175",
+      "path": "/Users/lennartk/Library/Caches/nemotron-labs-unified-asr-0.6b-coreml",
+      "status": "downloaded"
+    },
+    "cohere-v2-metal-q8": {
+      "id": "cohere-v2-metal-q8",
+      "repo": "CohereLabs/cohere-transcribe-2.0",
+      "revision": "e317dfd3fbb332e2478a9d8f6672a5a73731ce6b",
+      "exporter_commit": "03ee5b8c0597c8bd414875944ddacbac96985d58",
+      "encoder_quant": "q8",
+      "decoder_quant": "q8",
+      "alignment_heads": true,
+      "weights_bytes": 2242936832,
+      "weights_sha256": "5d943247750a03c1626a9b6baf034c54c9a146689ed94e5f2390e719e14e5005",
+      "path": "/Users/lennartk/Library/Application Support/FluidAudio/Models/cohere-asr-v2-2b-metal-q8",
+      "status": "exported"
+    }
+  }
+}

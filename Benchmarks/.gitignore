@@ -1,0 +1,18 @@
+# Allow tracked benchmark docs and Python scripts despite root .gitignore
+!BASELINE_RESULTS.md
+!scripts/
+!scripts/*.py
+
+# SwiftPM build outputs
+STTHarness/.build/
+NemotronUnifiedBench/.build/
+
+# Generated / downloaded audio clips (reproducible via scripts/build_dataset.py using manifest.json SHA-256)
+dataset/clips/*.wav
+
+# Raw per-run JSON outputs (regenerated via scripts/run_all_benchmarks.py)
+results/*.json
+
+# Python bytecode
+scripts/__pycache__/
+*.pyc

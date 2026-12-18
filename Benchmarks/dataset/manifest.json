@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "description": "Pinned STT benchmark suite: 4 real human FLEURS EN/DE clips (CohereLabs/cohere-transcribe-2.0@e317dfd3fbb3), 1 FluidVoice real-speech clip, and 6 deterministic macOS TTS clips for DE/EN Denglisch technical jargon and Clean vs Verbatim filler removal.",
+  "clips": [
+    {
+      "id": "fleurs_de_de-1756__row_000453",
+      "path": "clips/fleurs_de_de-1756__row_000453.wav",
+      "sha256": "ed737ddb7c2da00db9d7a5ba56dc83294387d7652900b87d02812ba5770fda1c",
+      "category": "human_fleurs_de",
+      "language": "de",
+      "reference_verbatim": "am sp\u00e4ten sonntag k\u00fcndigte der pr\u00e4sident der vereinigten staaten donald trump in einer durch den pressesekret\u00e4r verlesenen erkl\u00e4rung an dass die us-truppen syrien verlassen w\u00fcrden",
+      "reference_clean": "am sp\u00e4ten sonntag k\u00fcndigte der pr\u00e4sident der vereinigten staaten donald trump in einer durch den pressesekret\u00e4r verlesenen erkl\u00e4rung an dass die us-truppen syrien verlassen w\u00fcrden",
+      "terms": []
+    },
+    {
+      "id": "fleurs_de_de-1919__row_000298",
+      "path": "clips/fleurs_de_de-1919__row_000298.wav",
+      "sha256": "f53d0f3bb1cbf32cabe82d52607bf6b9091d0d0d6429ef6ac5f3beee673e55be",
+      "category": "human_fleurs_de",
+      "language": "de",
+      "reference_verbatim": "die stadt ist auch der ausgangspunkt f\u00fcr die besteigung des vulkans nyiragongo sowie f\u00fcr einige der billigsten berggorilla-trackingtouren in afrika",
+      "reference_clean": "die stadt ist auch der ausgangspunkt f\u00fcr die besteigung des vulkans nyiragongo sowie f\u00fcr einige der billigsten berggorilla-trackingtouren in afrika",
+      "terms": []
+    },
+    {
+      "id": "fleurs_en_us-1671__row_000110",
+      "path": "clips/fleurs_en_us-1671__row_000110.wav",
+      "sha256": "5463a41f2bee3e2283d053153f07f411d9c81f6c80528781a53027400e180afb",
+      "category": "human_fleurs_en",
+      "language": "en",
+      "reference_verbatim": "congress began funding the obscenity initiative in fiscal 2005 and specified that the fbi must devote 10 agents to adult pornography",
+      "reference_clean": "congress began funding the obscenity initiative in fiscal 2005 and specified that the fbi must devote 10 agents to adult pornography",
+      "terms": []
+    },
+    {
+      "id": "fleurs_en_us-1852__row_000300",
+      "path": "clips/fleurs_en_us-1852__row_000300.wav",
+      "sha256": "f9dbd1282c3e26246abb4b1e90c617fbfb2505561081b5acc872a2d698aa2039",
+      "category": "human_fleurs_en",
+      "language": "en",
+      "reference_verbatim": "appropriate use of blogs can empower students to become more analytical and critical; through actively responding to internet materials students can define their positions in the context of others' writings as well as outline their own perspectives on particular issues oravec 2002",
+      "reference_clean": "appropriate use of blogs can empower students to become more analytical and critical; through actively responding to internet materials students can define their positions in the context of others' writings as well as outline their own perspectives on particular issues oravec 2002",
+      "terms": []
+    },
+    {
+      "id": "human_fluidvoice_check",
+      "path": "clips/human_fluidvoice_check.wav",
+      "sha256": "e2622c19807a53d481dfb545a18b3e5295d21f82b1ffb59685d1d407bb45a1d2",
+      "category": "human_en_short",
+      "language": "en",
+      "reference_verbatim": "The quick brown fox jumps over the lazy dog near the quiet river bank.",
+      "reference_clean": "The quick brown fox jumps over the lazy dog near the quiet river bank.",
+      "terms": [
+        "quick",
+        "brown",
+        "fox",
+        "lazy",
+        "dog",
+        "quiet"
+      ]
+    },
+    {
+      "id": "denglisch_harness_01",
+      "path": "clips/denglisch_harness_01.wav",
+      "sha256": "e65ea120a894e809c0ea1f10ef04fb963a66be1c85bb0f293460aefb4c105529",
+      "category": "denglisch_tts",
+      "language": "auto",
+      "reference_verbatim": "Wir testen jetzt unseren lokalen Speech to Text Stack auf dem M4 Pro mit CoreML und Metal. Der Encoder nutzt Quantization und der KV Cache bleibt f\u00fcr schnellen Prefill im Speicher.",
+      "reference_clean": "Wir testen jetzt unseren lokalen Speech to Text Stack auf dem M4 Pro mit CoreML und Metal. Der Encoder nutzt Quantization und der KV Cache bleibt f\u00fcr schnellen Prefill im Speicher.",
+      "terms": [
+        "Speech to Text",
+        "M4 Pro",
+        "CoreML",
+        "Metal",
+        "Encoder",
+        "Quantization",
+        "KV Cache",
+        "Prefill"
+      ]
+    },
+    {
+      "id": "denglisch_systems_02",
+      "path": "clips/denglisch_systems_02.wav",
+      "sha256": "5e87eded062e096d3d5ea3e71528de0e660447326d3645aef20e97696de0dd7c",
+      "category": "denglisch_tts",
+      "language": "auto",
+      "reference_verbatim": "Beim Benchmarking messen wir die Latenz, den Durchsatz und den Peak Memory Footprint. Die Shader Pipeline l\u00e4dt die Gewichte per mmap ohne Python Worker und ohne IPC Overhead.",
+      "reference_clean": "Beim Benchmarking messen wir die Latenz, den Durchsatz und den Peak Memory Footprint. Die Shader Pipeline l\u00e4dt die Gewichte per mmap ohne Python Worker und ohne IPC Overhead.",
+      "terms": [
+        "Benchmarking",
+        "Peak Memory Footprint",
+        "Shader Pipeline",
+        "mmap",
+        "Python Worker",
+        "IPC Overhead"
+      ]
+    },
+    {
+      "id": "denglisch_code_switch_03",
+      "path": "clips/denglisch_code_switch_03.wav",
+      "sha256": "71eae4a9d9dfd4b5735ab1c429466bd5bf6ce1693df85f0e97111e8f3ec8777c",
+      "category": "denglisch_tts",
+      "language": "auto",
+      "reference_verbatim": "Bitte pr\u00fcfe das ABI Layout, die Tokenizer Offsets und ob die Neural Engine wirklich aktiv ist, damit das lokale LLM parallel auf der GPU laufen kann.",
+      "reference_clean": "Bitte pr\u00fcfe das ABI Layout, die Tokenizer Offsets und ob die Neural Engine wirklich aktiv ist, damit das lokale LLM parallel auf der GPU laufen kann.",
+      "terms": [
+        "ABI",
+        "Tokenizer",
+        "Offsets",
+        "Neural Engine",
+        "LLM",
+        "GPU"
+      ]
+    },
+    {
+      "id": "en_tech_01",
+      "path": "clips/en_tech_01.wav",
+      "sha256": "96dd910778d4243e6e1c211a033cc6ff4f0a3d858236a9d8d318f8b6cdadc34a",
+      "category": "en_tech_tts",
+      "language": "en",
+      "reference_verbatim": "We benchmarked Cohere Transcribe two and Fluid Speech Pro on Apple Silicon. The FastConformer encoder runs with zero Python dependencies and reports word timestamps.",
+      "reference_clean": "We benchmarked Cohere Transcribe two and Fluid Speech Pro on Apple Silicon. The FastConformer encoder runs with zero Python dependencies and reports word timestamps.",
+      "terms": [
+        "Cohere Transcribe",
+        "Fluid Speech Pro",
+        "Apple Silicon",
+        "FastConformer",
+        "Python",
+        "timestamps"
+      ]
+    },
+    {
+      "id": "filler_en_01",
+      "path": "clips/filler_en_01.wav",
+      "sha256": "bff547411ba130548761424bb24e4cc0f587449586dcd0cccb30fa5b6de2645c",
+      "category": "filler_en_tts",
+      "language": "en",
+      "reference_verbatim": "Um, so, I think we should, uh, benchmark the, the quantization mode before we, um, optimize the kernel.",
+      "reference_clean": "I think we should benchmark the quantization mode before we optimize the kernel.",
+      "terms": [
+        "benchmark",
+        "quantization",
+        "kernel"
+      ]
+    },
+    {
+      "id": "filler_de_01",
+      "path": "clips/filler_de_01.wav",
+      "sha256": "a18b4cdcbafaa035451eb8de3560a41f624e68f7d3ee8c0c8e79f1d70a54af24",
+      "category": "filler_de_tts",
+      "language": "de",
+      "reference_verbatim": "\u00c4hm, also wir sollten, \u00e4h, zuerst die, die Latenz messen, bevor wir, \u00e4hm, den Decoder umbauen.",
+      "reference_clean": "Also wir sollten zuerst die Latenz messen, bevor wir den Decoder umbauen.",
+      "terms": [
+        "Latenz",
+        "Decoder"
+      ]
+    }
+  ]
+}
