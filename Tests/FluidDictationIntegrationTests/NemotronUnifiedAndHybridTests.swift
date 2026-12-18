@@ -1,6 +1,9 @@
+import AppKit
+import Combine
 import CoreML
 @testable import FluidVoice_Debug
 import MiniTheme
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -252,6 +255,33 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
         XCTAssertEqual(icon.size, NSSize(width: 18, height: 18))
     }
 
+    func testRuntimeStatusObserverIgnoresHighFrequencyTranscriptionTicks() {
+        let asr = ASRService()
+        let observer = LocalSpeechRuntimeStatusObserver(asrService: asr)
+        var emissionCount = 0
+        let subscription = observer.objectWillChange.sink { _ in
+            emissionCount += 1
+        }
+        defer {
+            subscription.cancel()
+            asr.isRunning = false
+        }
+
+        for index in 0..<25 {
+            asr.partialTranscription = "partial \(index)"
+        }
+        for index in 0..<10 {
+            asr.finalText = "final \(index)"
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(emissionCount, 0)
+
+        asr.isRunning = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(emissionCount, 1)
+        XCTAssertEqual(observer.statusPresentation(isPreparingSwitch: false).kind, .active)
+    }
+
     func testMiniThemeAdapterPersistenceFallbackAndProfileMetadata() throws {
         let settings = SettingsStore.shared
         let originalLayout = settings.localSpeechLayoutStyleID
@@ -261,32 +291,105 @@ final class NemotronUnifiedAndHybridTests: XCTestCase {
             settings.localSpeechThemeStyleID = originalTheme
         }
 
-        // Unknown raw IDs fall back cleanly to Classic + Moonlit Iris
+        // Legacy "expressive" ID migrates to V3.1 geometric; unknown IDs fall back cleanly
+        XCTAssertEqual(LocalSpeechThemeAdapter.resolveLayout(from: "expressive"), .expressiveGeometric)
         XCTAssertEqual(LocalSpeechThemeAdapter.resolveLayout(from: "unknown-layout"), .classic)
         XCTAssertEqual(LocalSpeechThemeAdapter.resolveThemeStyle(from: "unknown-palette"), .moonlitIris)
+        XCTAssertEqual(MiniLayoutStyle.allCases.count, 3)
+        XCTAssertEqual(MiniThemeStyle.allCases.count, 8)
+        XCTAssertTrue(MiniThemeStyle.allCases.contains(.electricCandy))
+        XCTAssertTrue(MiniLayoutStyle.allCases.contains(.expressiveEditorial))
 
-        // Orthogonal Layout x Palette selection resolves and round-trips through SettingsBackupPayload
-        settings.localSpeechLayoutStyleID = MiniLayoutStyle.expressive.rawValue
-        settings.localSpeechThemeStyleID = MiniThemeStyle.iridescentDoll.rawValue
+        // Existing legacy ID resolves to the migrated layout
+        settings.localSpeechLayoutStyleID = "expressive"
+        settings.localSpeechThemeStyleID = MiniThemeStyle.electricCandy.rawValue
+        let migrated = LocalSpeechThemeAdapter.currentTheme(from: settings)
+        XCTAssertEqual(migrated.layout, .expressiveGeometric)
+        XCTAssertEqual(migrated.style, .electricCandy)
 
-        let active = LocalSpeechThemeAdapter.currentTheme(from: settings)
-        XCTAssertEqual(active.layout, .expressive)
-        XCTAssertEqual(active.style, .iridescentDoll)
+        // Every Layout x Palette pair resolves and round-trips through SettingsBackupPayload
+        for layout in MiniLayoutStyle.allCases {
+            for style in MiniThemeStyle.allCases {
+                settings.localSpeechLayoutStyleID = layout.rawValue
+                settings.localSpeechThemeStyleID = style.rawValue
+                XCTAssertEqual(LocalSpeechThemeAdapter.resolveLayout(from: layout.rawValue), layout)
+                XCTAssertEqual(LocalSpeechThemeAdapter.resolveThemeStyle(from: style.rawValue), style)
 
-        let encoded = try JSONEncoder().encode(settings.makeBackupPayload())
-        let decoded = try JSONDecoder().decode(SettingsBackupPayload.self, from: encoded)
-        XCTAssertEqual(decoded.localSpeechLayoutStyleID, MiniLayoutStyle.expressive.rawValue)
-        XCTAssertEqual(decoded.localSpeechThemeStyleID, MiniThemeStyle.iridescentDoll.rawValue)
+                let active = LocalSpeechThemeAdapter.currentTheme(from: settings)
+                XCTAssertEqual(active.layout, layout)
+                XCTAssertEqual(active.style, style)
 
-        settings.localSpeechLayoutStyleID = MiniLayoutStyle.classic.rawValue
-        settings.localSpeechThemeStyleID = MiniThemeStyle.plumRicePaper.rawValue
-        try settings.restore(from: decoded)
-        XCTAssertEqual(settings.localSpeechLayoutStyleID, MiniLayoutStyle.expressive.rawValue)
-        XCTAssertEqual(settings.localSpeechThemeStyleID, MiniThemeStyle.iridescentDoll.rawValue)
+                let encoded = try JSONEncoder().encode(settings.makeBackupPayload())
+                let decoded = try JSONDecoder().decode(SettingsBackupPayload.self, from: encoded)
+                XCTAssertEqual(decoded.localSpeechLayoutStyleID, layout.rawValue)
+                XCTAssertEqual(decoded.localSpeechThemeStyleID, style.rawValue)
+
+                settings.localSpeechLayoutStyleID = MiniLayoutStyle.classic.rawValue
+                settings.localSpeechThemeStyleID = MiniThemeStyle.plumRicePaper.rawValue
+                try settings.restore(from: decoded)
+                XCTAssertEqual(settings.localSpeechLayoutStyleID, layout.rawValue)
+                XCTAssertEqual(settings.localSpeechThemeStyleID, style.rawValue)
+            }
+        }
 
         // All 6 profiles have unique editorial rail indices 01..06
         let indices = LocalSpeechProfile.allCases.map(\.railIndexLabel)
         XCTAssertEqual(indices, ["01", "02", "03", "04", "05", "06"])
+
+        // Graphic roles match Figma V3.1/V3.2 slots and fills exactly
+        let graphics = LocalSpeechProfile.allCases.map { ($0, LocalSpeechThemeAdapter.graphicRoles(for: $0)) }
+        XCTAssertEqual(graphics.map { $0.1.slotIndex }.sorted(), [0, 1, 2, 3, 4, 5])
+        let expected: [LocalSpeechProfile: LocalSpeechThemeAdapter.ProfileGraphicRoles] = [
+            .qualityCohere2: .init(slotIndex: 0, foreground: .surface, backplate: .accent, badge: .accent),
+            .balancedCohereNano: .init(slotIndex: 1, foreground: .accentSecondary, backplate: .accentHighlight, badge: .surface),
+            .turboFluidSpeechPro: .init(slotIndex: 2, foreground: .accentHighlight, backplate: .accent, badge: .surface),
+            .turboGPUCohereNano: .init(slotIndex: 3, foreground: .surface, backplate: .accentSecondary, badge: .accentSecondary),
+            .liveNemotronUnified: .init(slotIndex: 4, foreground: .surface, backplate: .accentHighlight, badge: .accentHighlight),
+            .hybridLiveCohere2: .init(slotIndex: 5, foreground: .accent, backplate: .accentSecondary, badge: .accentHighlight),
+        ]
+        for profile in LocalSpeechProfile.allCases {
+            XCTAssertEqual(LocalSpeechThemeAdapter.graphicRoles(for: profile), expected[profile])
+            XCTAssertFalse(profile.subtitle.isEmpty)
+            XCTAssertFalse(profile.summary.isEmpty)
+        }
+
+        // Both Local Speech surfaces size without collapsing across all 3 layouts
+        let asr = ASRService()
+        for layout in MiniLayoutStyle.allCases {
+            settings.localSpeechLayoutStyleID = layout.rawValue
+            settings.localSpeechThemeStyleID = MiniThemeStyle.moonlitIris.rawValue
+
+            let popover = LocalSpeechMenuBarPopoverView(
+                settings: settings,
+                asrService: asr,
+                onOpenSettings: {},
+                onOpenShortcutSettings: {},
+                onOpenClassicMenu: {},
+                onQuit: {}
+            )
+            let popoverHost = NSHostingView(rootView: popover)
+            popoverHost.frame = NSRect(x: 0, y: 0, width: 356, height: 700)
+            popoverHost.layoutSubtreeIfNeeded()
+            let popoverSize = popoverHost.fittingSize
+            XCTAssertGreaterThan(popoverSize.width, 300, "Popover collapsed width in \(layout)")
+            XCTAssertGreaterThan(popoverSize.height, 250, "Popover collapsed height in \(layout)")
+
+            let settingsView = LocalSpeechSettingsView(
+                settings: settings,
+                asrService: asr,
+                onOpenMainWindow: {},
+                onOpenShortcutSettings: {}
+            )
+            let settingsHost = NSHostingView(rootView: settingsView)
+            settingsHost.frame = NSRect(x: 0, y: 0, width: 960, height: 780)
+            settingsHost.layoutSubtreeIfNeeded()
+            let settingsSize = settingsHost.fittingSize
+            XCTAssertGreaterThan(settingsSize.width, 900, "Settings view collapsed width in \(layout)")
+            XCTAssertGreaterThan(settingsSize.height, 700, "Settings view collapsed height in \(layout)")
+        }
+
+        settings.localSpeechLayoutStyleID = MiniLayoutStyle.classic.rawValue
+        settings.localSpeechThemeStyleID = MiniThemeStyle.moonlitIris.rawValue
 
         // Status mapping covers active, pending, ready, and idle states
         XCTAssertEqual(

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MiniTheme
 import SwiftUI
@@ -9,7 +10,7 @@ enum LocalSpeechThemeAdapter {
     static let defaultThemeStyle: MiniThemeStyle = .moonlitIris
 
     static func resolveLayout(from rawID: String) -> MiniLayoutStyle {
-        MiniLayoutStyle(rawValue: rawID) ?? self.defaultLayout
+        MiniLayoutStyle.fromStoredID(rawID)
     }
 
     static func resolveThemeStyle(from rawID: String) -> MiniThemeStyle {
@@ -40,6 +41,31 @@ enum LocalSpeechThemeAdapter {
         )
     }
 
+    struct ProfileGraphicRoles: Equatable, Sendable {
+        let slotIndex: Int
+        let foreground: MiniPaletteTokens.GraphicFillRole
+        let backplate: MiniPaletteTokens.GraphicFillRole
+        let badge: MiniPaletteTokens.GraphicFillRole
+    }
+
+    /// Figma V3.1/V3.2 graphic role mapping for each Local Speech profile slot.
+    static func graphicRoles(for profile: LocalSpeechProfile) -> ProfileGraphicRoles {
+        switch profile {
+        case .qualityCohere2:
+            return ProfileGraphicRoles(slotIndex: 0, foreground: .surface, backplate: .accent, badge: .accent)
+        case .balancedCohereNano:
+            return ProfileGraphicRoles(slotIndex: 1, foreground: .accentSecondary, backplate: .accentHighlight, badge: .surface)
+        case .turboFluidSpeechPro:
+            return ProfileGraphicRoles(slotIndex: 2, foreground: .accentHighlight, backplate: .accent, badge: .surface)
+        case .turboGPUCohereNano:
+            return ProfileGraphicRoles(slotIndex: 3, foreground: .surface, backplate: .accentSecondary, badge: .accentSecondary)
+        case .liveNemotronUnified:
+            return ProfileGraphicRoles(slotIndex: 4, foreground: .surface, backplate: .accentHighlight, badge: .accentHighlight)
+        case .hybridLiveCohere2:
+            return ProfileGraphicRoles(slotIndex: 5, foreground: .accent, backplate: .accentSecondary, badge: .accentHighlight)
+        }
+    }
+
     struct StatusPresentation: Equatable, Sendable {
         let label: String
         let kind: MiniStatusKind
@@ -63,9 +89,112 @@ enum LocalSpeechThemeAdapter {
         }
         return StatusPresentation(label: "Idle", kind: .idle, waveform: .idle)
     }
+
+    /// Scans installed Local Speech profiles once on demand so views never touch the file system inside `body`.
+    @MainActor
+    static func snapshotInstalledProfiles() -> Set<LocalSpeechProfile> {
+        Set(LocalSpeechProfile.allCases.filter { $0.isInstalled })
+    }
+}
+
+/// Observes only the low-frequency runtime status fields of `ASRService`.
+/// High-frequency mutations such as live partial text, final text, and download progress
+/// never publish through this object, so menu bar and settings views stay idle while dictating.
+@MainActor
+final class LocalSpeechRuntimeStatusObserver: ObservableObject {
+    @Published private(set) var isRunning: Bool
+    @Published private(set) var isLoadingModel: Bool
+    @Published private(set) var isAsrReady: Bool
+    @Published private(set) var diskRevision: Int = 0
+
+    private var cancellables = Set<AnyCancellable>()
+
+    init(asrService: ASRService) {
+        self.isRunning = asrService.isRunning
+        self.isLoadingModel = asrService.isLoadingModel
+        self.isAsrReady = asrService.isAsrReady
+
+        asrService.$isRunning
+            .removeDuplicates()
+            .sink { [weak self] value in
+                guard let self else { return }
+                if self.isRunning != value {
+                    self.isRunning = value
+                }
+            }
+            .store(in: &self.cancellables)
+
+        asrService.$isLoadingModel
+            .removeDuplicates()
+            .sink { [weak self] value in
+                guard let self else { return }
+                if self.isLoadingModel != value {
+                    self.isLoadingModel = value
+                }
+            }
+            .store(in: &self.cancellables)
+
+        asrService.$isAsrReady
+            .removeDuplicates()
+            .sink { [weak self] value in
+                guard let self else { return }
+                if self.isAsrReady != value {
+                    self.isAsrReady = value
+                }
+            }
+            .store(in: &self.cancellables)
+
+        asrService.$modelsExistOnDisk
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.diskRevision += 1
+            }
+            .store(in: &self.cancellables)
+    }
+
+    func statusPresentation(isPreparingSwitch: Bool) -> LocalSpeechThemeAdapter.StatusPresentation {
+        LocalSpeechThemeAdapter.statusPresentation(
+            isRunning: self.isRunning,
+            isPreparingSwitch: isPreparingSwitch,
+            isLoadingModel: self.isLoadingModel,
+            isAsrReady: self.isAsrReady
+        )
+    }
 }
 
 extension LocalSpeechProfile {
+    /// Concise runtime description grounded in the profile backend and hardware placement.
+    var subtitle: String {
+        switch self {
+        case .qualityCohere2: return "Cohere 2B Q8 on Metal GPU"
+        case .balancedCohereNano: return "Cohere Nano INT8 on Apple Neural Engine"
+        case .turboFluidSpeechPro: return "Fluid Speech Pro INT8 on ANE"
+        case .turboGPUCohereNano: return "Cohere Nano Q8 on Metal GPU"
+        case .liveNemotronUnified: return "Nemotron Unified 0.6B streaming on ANE"
+        case .hybridLiveCohere2: return "Nemotron live partials + Cohere 2B Metal final pass"
+        }
+    }
+
+    /// One-sentence factual guidance on when this profile fits.
+    var summary: String {
+        switch self {
+        case .qualityCohere2:
+            return "Highest-accuracy dictation with a Cohere 2B Q8 final pass on the Metal GPU after speech ends."
+        case .balancedCohereNano:
+            return "Low-power balanced dictation using Cohere Nano INT8 on the Apple Neural Engine."
+        case .turboFluidSpeechPro:
+            return "Fast short-utterance dictation using Fluid Speech Pro INT8 on the Apple Neural Engine."
+        case .turboGPUCohereNano:
+            return "Fast Cohere Nano dictation using Q8 weights on the Metal GPU path."
+        case .liveNemotronUnified:
+            return "Streaming live partials from Nemotron Unified 0.6B INT8 on the Apple Neural Engine with 560 ms or 1120 ms windows."
+        case .hybridLiveCohere2:
+            return "Live Nemotron Unified partials on ANE refined by a Cohere 2B Q8 final pass on the Metal GPU."
+        }
+    }
+
     /// Two-digit editorial rail index (`01`..`06`) for expressive layout framing.
     var railIndexLabel: String {
         switch self {

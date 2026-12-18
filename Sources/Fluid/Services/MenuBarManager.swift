@@ -35,6 +35,7 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var menu: NSMenu?
     private var localSpeechPopover: NSPopover?
+    private var localSpeechSettingsWindow: NSWindow?
     private var lastRenderedMenuBarActivity: MeetingMenuActivity?
     private var isSetup: Bool = false
     private var hostedWindow: NSWindow?
@@ -931,7 +932,7 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
                 asrService: asrService,
                 onOpenSettings: { [weak self] in
                     self?.localSpeechPopover?.performClose(nil)
-                    self?.openMainWindow()
+                    self?.openLocalSpeechSettingsWindow()
                 },
                 onOpenShortcutSettings: { [weak self] in
                     self?.localSpeechPopover?.performClose(nil)
@@ -1670,6 +1671,50 @@ final class MenuBarManager: NSObject, ObservableObject, NSMenuDelegate {
 
     func openMicrophoneSettingsFromUI() {
         self.openNavigationDestination(.microphoneSettings)
+    }
+
+    /// Present the dedicated Local Speech settings window, reusing the existing one when open.
+    func openLocalSpeechSettingsWindow() {
+        if let existing = self.localSpeechSettingsWindow {
+            self.bringToFront(existing)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        guard let asrService = self.asrService else {
+            self.openMainWindow()
+            return
+        }
+
+        let rootView = LocalSpeechSettingsView(
+            settings: SettingsStore.shared,
+            asrService: asrService,
+            onOpenMainWindow: { [weak self] in
+                self?.openMainWindow()
+            },
+            onOpenShortcutSettings: { [weak self] in
+                self?.openPreferences()
+            }
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 780),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Local Speech Settings"
+        window.animationBehavior = .none
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 920, height: 740)
+        window.contentViewController = NSHostingController(rootView: rootView)
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 960, height: 780)
+        let origin = NSPoint(
+            x: screenFrame.midX - 480,
+            y: screenFrame.midY - 390
+        )
+        window.setFrame(NSRect(origin: origin, size: NSSize(width: 960, height: 780)), display: false)
+        self.localSpeechSettingsWindow = window
+        self.bringToFront(window)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Create and present a fresh main window hosting `ContentView`
