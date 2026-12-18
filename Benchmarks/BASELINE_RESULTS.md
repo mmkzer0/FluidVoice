@@ -144,3 +144,37 @@ Key takeaway: **Every CoreML encoder runs 99.6% to 100.0% on the Apple Neural En
    - `nemotron-unified-0.6b` delivered **9.74-10.11% WER** (`560ms` `de`/`auto`), `73.0-75.7%` tech-term recall, `14.7 ms` first-partial compute, `15.1 ms` finalization, `51-65 MB` peak dirty footprint, and **99.8% ANE / 0.0% GPU**.
    - Even better, `nemotron-unified-560ms` with `lang=auto` (`10.11%` WER) came within 0.37 pp of explicit `lang=de` (`9.74%`), handling EN/DE/Denglisch cleanly without manual language switching. `1120ms` (`de`) cuts compute energy by 2.6x (`21.8 mJ/s`, `34.1x RTFx`) at `10.11%` WER.
    - **Next integration decision**: Adopt **Nemotron Labs Unified 0.6B (560 ms / 1120 ms INT8 CoreML/ANE)** as the Live streaming default (or hybrid Live Nemotron Unified + post-utterance Cohere 2B Q8/Q8 refinement) rather than upstream Nemotron 3.5 Streaming 320ms.
+
+---
+
+## 6. Phase 2 A/B ANE Optimization & Runtime Telemetry (`repeats=5`)
+
+Run serially on the same M4 Pro (48 GB, macOS 27.0) with 11 clips x 5 warm repeats (55 warm trials per backend) via `Benchmarks/scripts/run_ab_perf_pass.py`, separating private dirty footprint (`phys_footprint`) from file-backed `mmap` weights and recording runtime `CPU / Wall` ratio (lower indicates more off-CPU ANE/GPU execution).
+
+### 6.1 Paired A/B: Nemotron Unified 0.6B (Preallocated `MLMultiArray` + `outputBackings` + `vDSP`)
+
+Baseline (`nemotron-unified-bench`, per-chunk allocation) vs optimized (`NemotronUnifiedOptRunner` / `NemotronUnifiedEngine` pattern: preallocated reusable `MLMultiArray` inputs, preallocated `outputBackings` for encoder/decoder/joint, `vDSP` vectorized transpose and standardization, reusable rolling window scratch buffer):
+
+| Tier / Language | Exact Text Parity | WER | p50 (ms) | p95 (ms) | Aggregate RTFx | Paired Clip Speedup (geomean / min..max) | Peak Dirty (MB) | Task Energy (mJ/s) | Candidate Stage Split (`mel` / `ANE enc` / `CPU dec`) | Runtime `CPU/Wall` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| `560ms` (`auto`) | **11/11** | `10.11% -> 10.11%` | `896.0 -> 885.5` (`-1.2%`) | `2333.8 -> 2264.4` (`-3.0%`) | `10.95x -> 11.11x` | **1.037x** (`1.020x..1.067x`) | `53.4 -> 65.0` (`+11.6`) | `62.1 -> 50.7` (**-18.3%**) | `79.9 ms` (7.4%) / `947.8 ms` (88.0%) / `49.4 ms` (4.6%) | **0.20** |
+| `1120ms` (`de`) | **11/11** | `10.11% -> 10.11%` | `284.8 -> 277.9` (`-2.4%`) | `727.0 -> 700.5` (`-3.6%`) | `33.64x -> 34.56x` | **1.035x** (`1.014x..1.072x`) | `56.2 -> 66.3` (`+10.1`) | `22.6 -> 20.0` (**-11.8%**) | `24.6 ms` (7.1%) / `289.0 ms` (83.5%) / `32.6 ms` (9.4%) | **0.24** |
+
+Key takeaways:
+- Every single clip (11/11 on both tiers) ran faster with **exact character-for-character transcript parity**.
+- Task energy dropped **18.3%** (`560ms`) and **11.8%** (`1120ms`) by removing per-chunk heap/`MLMultiArray` churn and scalar mel loops, at a flat `+10-12 MB` preallocated buffer cost.
+- Stage profiling proves **83.5-88.0%** of total wall time is spent inside the ANE encoder (`mel` is only `7.1-7.4%`, CPU RNNT decode is `4.6-9.4%`). Therefore, further CPU-side micro-tuning has bounded returns (~7% ceiling on mel); the architectural lever for Live streaming latency/energy is tier choice (`560ms` vs `1120ms`) and Hybrid Live+Cohere2 refinement.
+- Cold load on `NemotronUnifiedOptRunner` (`8.0-8.5 s`) reflects initial CoreML/ANE plan specialization for explicit `.cpuAndNeuralEngine` vs the `.all` cache warmed by `nemotron-unified-bench` (`167-177 ms`); subsequent warm process loads reuse the compiled ANE cache.
+
+### 6.2 Locked Profiles: Dirty Footprint vs Mmap Weights & Runtime Off-CPU Ratio (`repeats=5`)
+
+| Profile / Backend | Mode | p50 (ms) | p95 (ms) | RTFx | Dirty Footprint (MB) | File-Backed Mmap Weights (MB) | Runtime `CPU / Wall` | Task Energy (mJ/s) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Quality (`cohere-2b-metal-q8`) | `clean` | 172.1 | 480.5 | 59.7x | **312** | **2,139** | **0.03** (97% off-CPU Metal GPU) | 1.5 |
+| Turbo GPU (`cohere-nano-metal-q8`) | `clean` | 55.6 | 125.9 | 200.5x | **281** | **490** | **0.08** (92% off-CPU Metal GPU) | 1.4 |
+| Balanced (`cohere-nano-coreml`) | `clean` | 197.7 | 376.7 | 60.3x | **207** | 0 (ANE/CoreML service) | **0.27** (73% off-CPU ANE) | 14.2 |
+| Turbo (`fluid-speech-pro`) | `verbatim` | 55.3 | 105.1 | 194.1x | **85** | 0 (ANE/CoreML service) | 0.94 (fast 55 ms ANE + multi-threaded preproc) | 14.2 |
+| Live 560ms (`nemotron-unified-560ms-opt`) | `verbatim` | 885.5 | 2264.4 | 11.1x | **65** | 0 (ANE/CoreML service) | **0.20** (80% off-CPU ANE) | 50.7 |
+| Live 1120ms (`nemotron-unified-1120ms-opt`) | `verbatim` | 277.9 | 700.5 | 34.6x | **66** | 0 (ANE/CoreML service) | **0.24** (76% off-CPU ANE) | 20.0 |
+
+Note on `mmap`: Metal backends directly `mmap` their `.safetensors` weights into the app process (file-backed clean pages counted separately from private dirty `phys_footprint`). CoreML ANE backends delegate weight residency to `aned`/CoreML system services, so process-local `mmap` is `0 MB` while on-disk `.mlmodelc` footprints are `508 MB` (Cohere Nano), `652 MB` (Fluid Speech Pro), and `~600 MB` (Nemotron Unified 0.6B).

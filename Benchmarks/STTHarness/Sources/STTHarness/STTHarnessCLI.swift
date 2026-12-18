@@ -40,7 +40,11 @@ struct BackendBenchmarkReport: Codable {
     let footprintBeforeLoadMB: Double
     let footprintAfterLoadMB: Double
     let peakFootprintMB: Double
+    let mmapWeightFileMB: Double
     let maxRSSMB: Double
+    let warmWallSeconds: Double
+    let warmCPUSeconds: Double
+    let cpuBusyRatio: Double
     let warmEnergyMillijoules: Double
     let warmEnergyMillijoulesPerAudioSecond: Double
     let aggregateWER: Double
@@ -129,6 +133,20 @@ enum CLI {
         case .nemotron35Streaming320:
             return Nemotron35BenchmarkRunner(
                 modelDirectory: cachesRoot.appendingPathComponent("nemotron-3.5-asr-streaming320-int8-CoreML", isDirectory: true)
+            )
+        case .nemotronUnified560Opt:
+            return NemotronUnifiedOptRunner(
+                kind: kind,
+                modelDirectory: cachesRoot.appendingPathComponent("nemotron-labs-unified-asr-0.6b-coreml/coreml", isDirectory: true),
+                chunkFrames: 2,
+                rightFrames: 5
+            )
+        case .nemotronUnified1120Opt:
+            return NemotronUnifiedOptRunner(
+                kind: kind,
+                modelDirectory: cachesRoot.appendingPathComponent("nemotron-labs-unified-asr-0.6b-coreml/coreml", isDirectory: true),
+                chunkFrames: 7,
+                rightFrames: 7
             )
         }
     }
@@ -295,6 +313,18 @@ enum CLI {
             ? afterWarm.energyNanojoules - beforeWarm.energyNanojoules
             : 0
         let energyMJ = Double(energyDeltaNJ) / 1_000_000.0
+        let warmCPUSec = max(
+            0.0,
+            (afterWarm.cpuUserSeconds + afterWarm.cpuSystemSeconds)
+                - (beforeWarm.cpuUserSeconds + beforeWarm.cpuSystemSeconds)
+        )
+        let weightsURL = runner.modelDirectory.appendingPathComponent("weights.bin")
+        let mmapWeightMB: Double = {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: weightsURL.path),
+                  let bytes = attrs[.size] as? NSNumber
+            else { return 0.0 }
+            return Double(bytes.int64Value) / (1024.0 * 1024.0)
+        }()
         let aggWER = totalRefWords > 0 ? Double(totalEdits) / Double(totalRefWords) : 0
         let aggCER = totalRefChars > 0 ? Double(totalCharEdits) / Double(totalRefChars) : 0
         let aggTermRecall = totalTerms > 0 ? Double(totalTermsMatched) / Double(totalTerms) : 1.0
@@ -315,7 +345,11 @@ enum CLI {
             footprintBeforeLoadMB: beforeLoad.physFootprintMB,
             footprintAfterLoadMB: afterLoad.physFootprintMB,
             peakFootprintMB: afterWarm.peakFootprintMB,
+            mmapWeightFileMB: mmapWeightMB,
             maxRSSMB: afterWarm.maxRSSMB,
+            warmWallSeconds: totalWarmWallSeconds,
+            warmCPUSeconds: warmCPUSec,
+            cpuBusyRatio: totalWarmWallSeconds > 0 ? warmCPUSec / totalWarmWallSeconds : 0,
             warmEnergyMillijoules: energyMJ,
             warmEnergyMillijoulesPerAudioSecond: totalAudioSeconds > 0 ? energyMJ / totalAudioSeconds : 0,
             aggregateWER: aggWER,
@@ -330,7 +364,7 @@ enum CLI {
 
         print(
             String(
-                format: "[%@] mode=%@ cold=%.0fms p50=%.1fms p95=%.1fms RTFx=%.1fx WER=%.2f%% CER=%.2f%% terms=%.1f%% peak=%.0fMB energy=%.1fmJ/s",
+                format: "[%@] mode=%@ cold=%.0fms p50=%.1fms p95=%.1fms RTFx=%.1fx WER=%.2f%% CER=%.2f%% terms=%.1f%% dirty=%.0fMB mmap=%.0fMB cpu/wall=%.2f energy=%.1fmJ/s",
                 report.backend,
                 report.transcriptMode,
                 report.coldLoadMs,
@@ -341,6 +375,8 @@ enum CLI {
                 report.aggregateCER * 100.0,
                 report.termRecall * 100.0,
                 report.peakFootprintMB,
+                report.mmapWeightFileMB,
+                report.cpuBusyRatio,
                 report.warmEnergyMillijoulesPerAudioSecond
             )
         )

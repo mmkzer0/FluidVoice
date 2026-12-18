@@ -10,8 +10,8 @@ NemotronUnifiedBench/.build/
 # Generated / downloaded audio clips (reproducible via scripts/build_dataset.py using manifest.json SHA-256)
 dataset/clips/*.wav
 
-# Raw per-run JSON outputs (regenerated via scripts/run_all_benchmarks.py)
-results/*.json
+# Raw per-run JSON outputs (regenerated via scripts/run_all_benchmarks.py and scripts/run_ab_perf_pass.py)
+results/
 
 # Python bytecode
 scripts/__pycache__/

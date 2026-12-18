@@ -10,6 +10,8 @@ public enum BackendKind: String, CaseIterable, Sendable {
     case cohereNanoMetalQ8 = "cohere-nano-metal-q8"
     case fluidSpeechPro = "fluid-speech-pro"
     case nemotron35Streaming320 = "nemotron-3.5-streaming320"
+    case nemotronUnified560Opt = "nemotron-unified-560ms-opt"
+    case nemotronUnified1120Opt = "nemotron-unified-1120ms-opt"
 
     public var acceleratorDescription: String {
         switch self {
@@ -19,6 +21,8 @@ public enum BackendKind: String, CaseIterable, Sendable {
         case .cohereNanoMetalQ8: return "GPU (Metal 4, Nano Q8/Q8)"
         case .fluidSpeechPro: return "ANE/CoreML (Fluid Speech Pro INT8, CPU preprocessor)"
         case .nemotron35Streaming320: return "ANE/CoreML (Nemotron 3.5 Streaming 320ms INT8)"
+        case .nemotronUnified560Opt: return "ANE/CoreML (Nemotron Unified 0.6B 560ms INT8, vDSP+reused buffers)"
+        case .nemotronUnified1120Opt: return "ANE/CoreML (Nemotron Unified 0.6B 1120ms INT8, vDSP+reused buffers)"
         }
     }
 
@@ -26,7 +30,7 @@ public enum BackendKind: String, CaseIterable, Sendable {
         switch self {
         case .cohere2BMetalQ4B16, .cohere2BMetalQ8, .cohereNanoCoreML, .cohereNanoMetalQ8:
             return true
-        case .fluidSpeechPro, .nemotron35Streaming320:
+        case .fluidSpeechPro, .nemotron35Streaming320, .nemotronUnified560Opt, .nemotronUnified1120Opt:
             return false
         }
     }
@@ -37,7 +41,7 @@ public enum BackendKind: String, CaseIterable, Sendable {
 
     public var supportsStreaming: Bool {
         switch self {
-        case .cohere2BMetalQ4B16, .cohere2BMetalQ8, .cohereNanoCoreML, .cohereNanoMetalQ8, .nemotron35Streaming320:
+        case .cohere2BMetalQ4B16, .cohere2BMetalQ8, .cohereNanoCoreML, .cohereNanoMetalQ8, .nemotron35Streaming320, .nemotronUnified560Opt, .nemotronUnified1120Opt:
             return true
         case .fluidSpeechPro:
             return false
